@@ -11,7 +11,7 @@ import {
   updateQuoteLineQuantity,
 } from "./actions";
 import { MAX_DESC_OPCIONAL } from "@/lib/quotes/opcionalLibre";
-import type { OpcionalExtra } from "@/lib/quotes/opcionalesExtra";
+import { opcionalesExtraDe, type OpcionalExtra } from "@/lib/quotes/opcionalesExtra";
 import { cantidadPorDefecto, explicarCantidad } from "@/lib/quotes/cantidadOpcional";
 
 export type OptionalCatalog = {
@@ -527,15 +527,29 @@ function ExtrasGrupo({ quoteId, inicial }: { quoteId: string; inicial: OpcionalE
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState(false);
-  const [items, setItems] = useState(() => inicial.map((o) => ({ ...o, precio: String(o.precio) })));
+  // En el editor todo es texto; al comparar y al guardar se normaliza con opcionalesExtraDe,
+  // el mismo saneado del servidor, para que "sin cambios" signifique lo mismo en los dos lados.
+  const aEditor = (lista: OpcionalExtra[]) =>
+    lista.map((o) => ({
+      nombre: o.nombre,
+      unidad: o.unidad,
+      precio: String(o.precio),
+      nota: o.nota ?? "",
+      costo_pilgrim: o.costo_pilgrim ? String(o.costo_pilgrim) : "",
+    }));
+  const [items, setItems] = useState(() => aEditor(inicial));
   const [base, setBase] = useState(inicial);
   if (inicial !== base) {
     setBase(inicial);
-    setItems(inicial.map((o) => ({ ...o, precio: String(o.precio) })));
+    setItems(aEditor(inicial));
   }
-  const cambia = JSON.stringify(items.map((o) => ({ ...o, precio: Number(o.precio) || 0 }))) !== JSON.stringify(inicial);
+  const normalizar = (lista: typeof items) =>
+    opcionalesExtraDe({
+      opcionales_extra: lista.map((o) => ({ ...o, precio: Number(o.precio) || 0, costo_pilgrim: Number(o.costo_pilgrim) || 0 })),
+    });
+  const cambia = JSON.stringify(normalizar(items)) !== JSON.stringify(opcionalesExtraDe({ opcionales_extra: inicial }));
 
-  function cambiar(i: number, campo: "nombre" | "unidad" | "precio", v: string) {
+  function cambiar(i: number, campo: "nombre" | "unidad" | "precio" | "nota" | "costo_pilgrim", v: string) {
     setOk(false);
     setItems((prev) => prev.map((o, j) => (j === i ? { ...o, [campo]: v } : o)));
   }
@@ -543,7 +557,7 @@ function ExtrasGrupo({ quoteId, inicial }: { quoteId: string; inicial: OpcionalE
     setError(null);
     startTransition(async () => {
       try {
-        const r = await guardarOpcionalesExtra(quoteId, items.map((o) => ({ nombre: o.nombre, unidad: o.unidad, precio: Number(o.precio) || 0 })));
+        const r = await guardarOpcionalesExtra(quoteId, normalizar(items));
         if (r?.error) setError(r.error);
         else setOk(true);
       } catch {
@@ -558,7 +572,7 @@ function ExtrasGrupo({ quoteId, inicial }: { quoteId: string; inicial: OpcionalE
         <h3 className="text-[11px] uppercase tracking-wider text-muted">Ofrecidos sin sumar al total</h3>
         <button
           type="button"
-          onClick={() => setItems((prev) => [...prev, { nombre: "", unidad: "por grupo", precio: "" }])}
+          onClick={() => setItems((prev) => [...prev, { nombre: "", unidad: "por grupo", precio: "", nota: "", costo_pilgrim: "" }])}
           className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-md border border-border hover:bg-taupe/40 transition"
         >
           <Plus size={13} /> Agregar
@@ -570,7 +584,8 @@ function ExtrasGrupo({ quoteId, inicial }: { quoteId: string; inicial: OpcionalE
       {items.length > 0 && (
         <ul className="space-y-2">
           {items.map((o, i) => (
-            <li key={i} className="grid grid-cols-[1fr_7rem_6rem_auto] gap-2 items-center">
+            <li key={i} className="space-y-1.5">
+              <div className="grid grid-cols-[1fr_7rem_6rem_auto] gap-2 items-center">
               <input
                 value={o.nombre}
                 onChange={(e) => cambiar(i, "nombre", e.target.value)}
@@ -600,6 +615,26 @@ function ExtrasGrupo({ quoteId, inicial }: { quoteId: string; inicial: OpcionalE
               >
                 <Trash2 size={13} />
               </button>
+              </div>
+              <div className="grid grid-cols-[1fr_7rem_6rem_auto] gap-2 items-center">
+                <input
+                  value={o.nota}
+                  onChange={(e) => cambiar(i, "nota", e.target.value)}
+                  placeholder="Nota para el PDF (qué incluye, días…) — opcional"
+                  className="col-span-2 px-2 py-1.5 rounded-md border border-border bg-white text-xs"
+                />
+                <input
+                  type="number"
+                  min={0}
+                  step="1"
+                  value={o.costo_pilgrim}
+                  onChange={(e) => cambiar(i, "costo_pilgrim", e.target.value)}
+                  placeholder="Pilgrim €"
+                  title="Costo Pilgrim — interno, no sale en el PDF"
+                  className="px-2 py-1.5 rounded-md border border-border bg-taupe/20 text-xs text-right text-muted"
+                />
+                <span />
+              </div>
             </li>
           ))}
         </ul>

@@ -8,7 +8,7 @@ import { detectSeason, DEFAULT_SEASON_SUPPLEMENTS, highSeasonMonths, mesesRotulo
 import { rutaCotizacion, sinBucket } from "@/lib/storage/paths";
 import { optionalPricesForYear, quoteYear } from "@/lib/pricing/year";
 import { opcionalesOfrecidos } from "@/lib/quotes/opcionalesOfrecidos";
-import { leerFilasHabitacion, personasDeFila, roomRowLabel } from "@/lib/quotes/rooms";
+import { leerFilasHabitacion, personasDeFila, roomRowLabel, roomRowSlug } from "@/lib/quotes/rooms";
 import { extrasDeLineas, habitacionesDelGrupo, tipoAlojamientoDe } from "@/lib/quotes/extrasItinerario";
 import { BIKE_COLUMNS, bikesForRouteYear, normalizeBike, normalizeBikePrice, type BikeRow } from "@/lib/bikes/catalog";
 
@@ -209,8 +209,12 @@ export async function renderAndStoreQuotePdf(
     (mejor, r, i, arr) => (personasDeFila(r) > personasDeFila(arr[mejor]) ? i : mejor),
     0,
   );
+  // Nombre de cada habitación: el pactado con el cliente si lo hay ("Hotel doble twin").
+  const etiquetas = condiciones?.etiquetas_habitacion ?? {};
+  const etiquetaFila = (r: (typeof customRoomsConPrecio)[number]) =>
+    etiquetas[roomRowSlug(r)]?.trim() || roomRowLabel(r);
   const customRoomsPdf = customRoomsConPrecio.map((r) => ({
-    label: roomRowLabel(r),
+    label: etiquetaFila(r),
     habitaciones: r.habitaciones,
     personas: personasDeFila(r),
     pricePerPerson: r.precio_cs,
@@ -223,7 +227,7 @@ export async function renderAndStoreQuotePdf(
   if (customRoomsConPrecio.length > 0) {
     customRoomsConPrecio.forEach((r, i) => {
       priceBlocks.push({
-        label: roomRowLabel(r).toUpperCase(),
+        label: etiquetaFila(r).toUpperCase(),
         subLabel: "baño privado · por persona",
         pricePerPerson: r.precio_cs + effectiveSuppPerPerson,
         isSelected: i === principalIdx,

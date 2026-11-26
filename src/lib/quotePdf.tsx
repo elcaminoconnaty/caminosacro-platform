@@ -406,7 +406,21 @@ export type CondicionesCotizacion = {
    * Opcionales propios de esta cotización que no están en el catálogo (p. ej. el vehículo
    * de apoyo de un grupo). Se listan en "Servicios opcionales" y NO suman al total.
    */
-  opcionales_extra?: { nombre: string; unidad: string; precio: number }[];
+  opcionales_extra?: { nombre: string; unidad: string; precio: number; nota?: string; costo_pilgrim?: number }[];
+  /**
+   * Solo tarifas por persona, sin total de grupo. Para el cliente que pide "cuánto cuesta
+   * por persona en doble y en individual" sin saber aún cuántos viajan (Colegiatura 2027):
+   * las habitaciones a medida se guardan con una de cada tipo solo para que la base tenga
+   * cifra, pero el PDF no muestra cantidades, ni total, ni número de personas. Ausente =
+   * el resumen de inversión de siempre. Al confirmar el grupo se quita y se ponen las
+   * habitaciones reales.
+   */
+  solo_precio_por_persona?: boolean;
+  /**
+   * Nombre a mostrar por tipo de habitación, por slug (`hotel_doble` → "Hotel doble twin").
+   * Ausente = la etiqueta estándar de `roomRowLabel`.
+   */
+  etiquetas_habitacion?: Record<string, string>;
 };
 
 // =============== HELPERS ===============
@@ -648,6 +662,9 @@ export function QuotePDF({ quote, route, stages, optionals, trm, generatedAt = n
   const tipoAlojMixto = mixto?.tipo === "hotel" ? "hotel" : "pensión";
   // Reparto a medida: una línea por habitación. Manda sobre el mixto y sobre la línea única.
   const habsAMedida = (customRooms || []).filter((r) => r.personas > 0);
+  // Solo tarifas por persona (ver CondicionesCotizacion): necesita las filas a medida, que
+  // son las que traen el precio de cada habitación; sin ellas no hay qué listar.
+  const soloPorPersona = cond.solo_precio_por_persona === true && habsAMedida.length > 0;
 
   const itin = buildItinerarioStages(stages, modInfo.tipoAlojamiento, origin, destination, quote.start_date, itineraryExtras);
 
@@ -776,7 +793,7 @@ export function QuotePDF({ quote, route, stages, optionals, trm, generatedAt = n
           <View style={s.infoCol}><Text style={s.infoLabel}>ALOJAMIENTO</Text><Text style={s.infoValue}>{modInfo.tipoAlojamiento}</Text></View>
           <View style={s.infoCol}><Text style={s.infoLabel}>RÉGIMEN</Text><Text style={s.infoValue}>{modInfo.regimen}</Text></View>
           <View style={s.infoCol}><Text style={s.infoLabel}>ACOMODACIÓN</Text><Text style={s.infoValue}>{modInfo.acomodacion}</Text></View>
-          <View style={s.infoCol}><Text style={s.infoLabel}>PERSONAS</Text><Text style={s.infoValue}>{people}</Text></View>
+          <View style={s.infoCol}><Text style={s.infoLabel}>PERSONAS</Text><Text style={s.infoValue}>{soloPorPersona ? "Por definir" : people}</Text></View>
         </View>
 
         {/* Itinerario */}
@@ -953,7 +970,16 @@ export function QuotePDF({ quote, route, stages, optionals, trm, generatedAt = n
                   </View>
                   {cond.opcionales_extra!.map((it, idx) => (
                     <View key={`extra-${idx}`} style={s.optRow}>
-                      <Text style={s.optName}>{it.nombre}</Text>
+                      {it.nota ? (
+                        <View style={{ flex: 1, paddingRight: 8 }}>
+                          {/* Sin s.optName: su flex 1 en una columna aplasta el alto y las
+                              dos líneas se montan una sobre otra. */}
+                          <Text style={{ fontFamily: SANS_BOLD, fontSize: 8.5 }}>{it.nombre}</Text>
+                          <Text style={{ fontFamily: SANS, fontSize: 7.5, color: C.sec, marginTop: 2, lineHeight: 1.35 }}>{it.nota}</Text>
+                        </View>
+                      ) : (
+                        <Text style={s.optName}>{it.nombre}</Text>
+                      )}
                       <Text style={s.optUnit}>{it.unidad}</Text>
                       <Text style={s.optPrice}>{fmtEur(Number(it.precio) || 0)} €</Text>
                     </View>
@@ -985,6 +1011,30 @@ export function QuotePDF({ quote, route, stages, optionals, trm, generatedAt = n
 
         {/* Resumen de inversión */}
         <Text style={s.h2}>Resumen de inversión</Text>
+        {soloPorPersona ? (
+          <View style={s.resumenBox}>
+            <View style={s.resumenTable}>
+              <View style={s.resumenHeadRow}>
+                <Text style={[s.resumenHead, s.resumenConcept]}>Tipo de habitación</Text>
+                <Text style={[s.resumenHead, { width: 110, textAlign: "right" }]}>Precio por persona</Text>
+              </View>
+              {habsAMedida.map((h, i) => (
+                <View key={i} style={s.resumenLine}>
+                  <View style={s.resumenLineConcept}>
+                    <Text style={s.resumenLineConceptName}>{h.label}</Text>
+                    <Text style={s.resumenLineConceptSub}>{quote.route_name} · {modInfo.regimen}</Text>
+                  </View>
+                  <Text style={[s.resumenLineCell, { width: 110, textAlign: "right", fontFamily: SANS_BOLD }]}>
+                    {fmtEur(h.pricePerPerson + (seasonSupplement && seasonSupplement.kind !== "regular" ? seasonSupplement.perPerson : 0))} €
+                  </Text>
+                </View>
+              ))}
+            </View>
+            <Text style={s.resumenNote}>
+              Precios por persona. El valor total se calcula al confirmar el número de viajeros y el reparto de habitaciones. Los servicios opcionales no están incluidos.
+            </Text>
+          </View>
+        ) : (
         <View style={s.resumenBox}>
           <View style={s.resumenTable}>
             <View style={s.resumenHeadRow}>
@@ -1119,6 +1169,7 @@ export function QuotePDF({ quote, route, stages, optionals, trm, generatedAt = n
             </Text>
           )}
         </View>
+        )}
 
         {/* La fianza va FUERA del recuadro del total y con fondo ámbar: es plata que el
             peregrino tiene que anticipar pero que NO es parte del precio del viaje. Meterla
