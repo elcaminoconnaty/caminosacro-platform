@@ -132,8 +132,8 @@ export const TEXTOS_CARTA_DEFAULT: TextosCarta = {
     },
   ],
   contacto: {
-    texto: "Escríbele a Nico directamente:",
-    whatsapp: "+57 300 491 0929",
+    texto: "Escríbele a Naty directamente:",
+    whatsapp: "+57 301 431 4296",
     web: "www.caminosacro.com",
   },
   firma: { nombres: "Naty y Nico", sub: "Camino Sacro · Agencia del Camino de Santiago" },

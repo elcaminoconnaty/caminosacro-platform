@@ -322,6 +322,9 @@ export type QuotePDFProps = {
     individuales: number;
     tarifa_doble: number;
     tarifa_single: number;
+    /** Personas en cama extra dentro de una doble (3ª persona, −10 % sobre la doble). */
+    cama_extra?: number;
+    tarifa_cama_extra?: number;
   } | null;
   /**
    * Reparto de habitaciones tecleado a mano (dobles + triples + cuádruples, cada una con su
@@ -658,7 +661,11 @@ export function QuotePDF({ quote, route, stages, optionals, trm, generatedAt = n
 
   // Desglose mixto solo cuando de verdad hay dobles E individuales; con un solo
   // tipo de habitación la línea única de siempre dice exactamente lo mismo.
-  const mixto = roomBreakdown && roomBreakdown.dobles > 0 && roomBreakdown.individuales > 0 ? roomBreakdown : null;
+  const mixto =
+    roomBreakdown && roomBreakdown.dobles > 0 && (roomBreakdown.individuales > 0 || (roomBreakdown.cama_extra ?? 0) > 0)
+      ? roomBreakdown
+      : null;
+  const camaExtraMixto = mixto?.cama_extra ?? 0;
   const tipoAlojMixto = mixto?.tipo === "hotel" ? "hotel" : "pensión";
   // Reparto a medida: una línea por habitación. Manda sobre el mixto y sobre la línea única.
   const habsAMedida = (customRooms || []).filter((r) => r.personas > 0);
@@ -1078,6 +1085,20 @@ export function QuotePDF({ quote, route, stages, optionals, trm, generatedAt = n
                   <Text style={[s.resumenLineCell, s.resumenPpl]}>×{mixto.dobles * 2}</Text>
                   <Text style={[s.resumenLineCell, s.resumenTotal, { fontFamily: SANS_BOLD }]}>{fmtEur(mixto.dobles * 2 * mixto.tarifa_doble)} €</Text>
                 </View>
+                {camaExtraMixto > 0 && (
+                <View style={s.resumenLine}>
+                  <View style={s.resumenLineConcept}>
+                    <Text style={s.resumenLineConceptName}>3ª persona en cama extra</Text>
+                    <Text style={s.resumenLineConceptSub}>
+                      En habitación doble {tipoAlojMixto} · 10 % de descuento sobre la doble · {modInfo.regimen}
+                    </Text>
+                  </View>
+                  <Text style={[s.resumenLineCell, s.resumenUnit]}>{fmtEur(mixto.tarifa_cama_extra ?? 0)} €</Text>
+                  <Text style={[s.resumenLineCell, s.resumenPpl]}>×{camaExtraMixto}</Text>
+                  <Text style={[s.resumenLineCell, s.resumenTotal, { fontFamily: SANS_BOLD }]}>{fmtEur(camaExtraMixto * (mixto.tarifa_cama_extra ?? 0))} €</Text>
+                </View>
+                )}
+                {mixto.individuales > 0 && (
                 <View style={s.resumenLine}>
                   <View style={s.resumenLineConcept}>
                     <Text style={s.resumenLineConceptName}>Habitación individual</Text>
@@ -1089,6 +1110,7 @@ export function QuotePDF({ quote, route, stages, optionals, trm, generatedAt = n
                   <Text style={[s.resumenLineCell, s.resumenPpl]}>×{mixto.individuales}</Text>
                   <Text style={[s.resumenLineCell, s.resumenTotal, { fontFamily: SANS_BOLD }]}>{fmtEur(mixto.individuales * mixto.tarifa_single)} €</Text>
                 </View>
+                )}
               </>
             ) : (
               <View style={s.resumenLine}>
@@ -1253,11 +1275,11 @@ export function QuotePDF({ quote, route, stages, optionals, trm, generatedAt = n
         <View style={s.ctaBox} wrap={false}>
           <Text style={s.ctaEyebrow}>SIGUIENTE PASO</Text>
           <Text style={s.ctaTitle}>¿Listo para confirmar tu Camino?</Text>
-          <Text style={s.ctaText}>Escríbele a Nico directamente — él confirma disponibilidad y te guía.</Text>
+          <Text style={s.ctaText}>Escríbele a Naty directamente — ella confirma disponibilidad y te guía.</Text>
           <View style={s.ctaContacts}>
             <View style={s.ctaContact}>
               <Text style={s.ctaContactLabel}>WHATSAPP</Text>
-              <Text style={s.ctaContactValue}>+57 300 491 0929</Text>
+              <Text style={s.ctaContactValue}>+57 301 431 4296</Text>
             </View>
             <View style={s.ctaContact}>
               <Text style={s.ctaContactLabel}>WEB</Text>

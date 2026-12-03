@@ -150,7 +150,7 @@ export function mensajeWhatsAppCotizacion(d: DatosMensajeWhatsApp): string {
   // y en qué orden; las palabras las pone Nico.
   const t = textosDe("whatsapp_cotizacion", d.textos);
   const nombre = nombrePila(d.cliente);
-  const asesor = d.asesor || "Nicolás";
+  const asesor = d.asesor || "Naty";
   const web = d.web || "www.caminosacro.com";
 
   const ruta = nombreRutaLargo(d.ruta, d.origen);

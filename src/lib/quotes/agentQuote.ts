@@ -38,13 +38,17 @@ export type SolicitudAgente = {
   phone: string;
   email?: string | null;
   notes?: string | null;
+  /** Grupo impar: la persona que sobra en cama extra (−10 % sobre la doble). Por defecto, individual. */
+  cama_extra?: boolean;
 };
 
 export type DesgloseAgente = {
   people: number;
-  rooms: { dobles: number; en_doble: number; individuales: number };
+  rooms: { dobles: number; en_doble: number; individuales: number; cama_extra: number };
   tarifa_doble: number;
   tarifa_indiv: number;
+  /** Precio por persona de la cama extra (doble −10 %); 0 si no la lleva. */
+  tarifa_cama_extra: number;
   base_eur: number;
   season: { kind: "regular" | "high_season" | "easter"; label: string; per_person: number; total: number };
   total_eur: number;
@@ -91,6 +95,7 @@ export async function crearCotizacionAgente(datos: SolicitudAgente): Promise<Res
     route: { id: route.id, name: route.name, days: route.days },
     tipo,
     todosIndividuales,
+    camaExtra: datos.cama_extra === true,
     personas: datos.people,
     startDate: datos.start_date,
   });
@@ -176,9 +181,10 @@ export async function crearCotizacionAgente(datos: SolicitudAgente): Promise<Res
     ],
     breakdown: {
       people: datos.people,
-      rooms: { dobles: t.dobles, en_doble: t.enDoble, individuales: t.individuales },
+      rooms: { dobles: t.dobles, en_doble: t.enDoble, individuales: t.individuales, cama_extra: t.camaExtra },
       tarifa_doble: t.tarifaDoble,
       tarifa_indiv: t.tarifaSingle,
+      tarifa_cama_extra: t.tarifaCamaExtra,
       base_eur: t.baseEur,
       season: {
         kind: t.season.type,

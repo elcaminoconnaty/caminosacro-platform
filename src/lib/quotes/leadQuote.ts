@@ -38,6 +38,8 @@ export type LeadSinPrecio = {
   full_name: string;
   email: string;
   phone: string;
+  /** Grupo impar con la persona que sobra en cama extra (en vez de individual). */
+  cama_extra?: boolean;
   marketing_optin: boolean;
   /** La referencia que la web le enseñó al visitante (CS-WEB-…), si la hubo. */
   code_web: string | null;
@@ -95,7 +97,7 @@ export async function crearCotizacionSinPrecio(
   // La modalidad se calcula con la MISMA regla que usa el cotizador web (parejas en doble,
   // el impar en individual). Así el expediente dice desde el primer día qué habitaciones
   // hay que reservar, y coincide con lo que se le pidió a Pilgrim.
-  const { dobles, individuales } = repartoHabitaciones(lead.people);
+  const { dobles, individuales, camaExtra } = repartoHabitaciones(lead.people, lead.cama_extra === true);
   const tipo = (lead.tipo === "hotel" ? "hotel" : "pension") as TipoAlojamiento;
 
   const motivo = MOTIVO_TEXTO[lead.motivo] ?? lead.motivo;
@@ -119,7 +121,10 @@ export async function crearCotizacionSinPrecio(
       route_name: route?.name ?? lead.route_name ?? lead.route_slug,
       start_date: lead.start_date,
       people: lead.people,
-      modality: etiquetaModalidad(tipo, dobles, individuales),
+      modality: etiquetaModalidad(tipo, dobles, individuales, camaExtra),
+      // Solo el reparto, sin tarifas (no hay precio todavía). De acá lee el panel de leads
+      // si la solicitud a Pilgrim va con cama extra.
+      rooms_json: { tipo, dobles, individuales, tarifa_doble: 0, tarifa_single: 0, ...(camaExtra > 0 ? { cama_extra: camaExtra } : {}) },
       status: DEFAULT_STATUS,
       source: "wordpress",
       notes: notas,

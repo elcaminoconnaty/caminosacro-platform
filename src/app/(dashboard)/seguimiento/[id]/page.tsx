@@ -524,7 +524,9 @@ export default async function QuoteDetail({ params }: { params: Promise<{ id: st
     habitaciones: habitacionesDeCotizacion(quote.rooms_json),
     emailCliente: quote.client_email ?? null,
     enlaceCotizacion,
-    asesor: nombrePila(firmantes[0]?.nombre) || "Nicolás",
+    // Desde 2026-12-03 el contacto con el cliente de Camino Sacro es Naty (el firmante del
+    // contrato sigue siendo el de Configuración: eso es legal, no de contacto).
+    asesor: "Naty",
     web: travelDocTexts.contacto.web || "www.caminosacro.com",
     textos: mensajes,
   });

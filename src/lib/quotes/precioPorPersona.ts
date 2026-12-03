@@ -63,21 +63,68 @@ function redondear(n: number): number {
 }
 
 /**
- * Reparto automático (el de `tarifar.ts` y el cotizador web): pares en doble y el impar
- * en individual, salvo que todo el grupo vaya en individual.
+ * 3ª persona en cama extra (opcional de Pilgrim, catálogo 2027): en un grupo impar, la
+ * persona que sobra puede dormir en una cama extra dentro de una habitación doble en vez de
+ * pagar una individual. Pilgrim la cobra con un 10 % de descuento sobre el precio por
+ * persona en doble.
+ *
+ * El descuento se aplica IGUAL a nuestro precio de venta y al costo Pilgrim: así el margen
+ * porcentual es exactamente el mismo que el de la doble (decisión de Nico, 2026-12-03).
+ *
+ * Por defecto el impar sigue yendo en individual; la cama extra es una opción que el
+ * viajero (o Nico) elige.
  */
-export function repartoAutomatico(personas: number, todosIndividuales = false): { dobles: number; individuales: number } {
+export const CAMA_EXTRA_DESCUENTO = 0.1;
+
+/** Precio por persona de la 3ª persona en cama extra: el de la doble con el 10 % de descuento. */
+export function precioCamaExtra(precioDoblePorPersona: number): number {
+  return redondear((Number(precioDoblePorPersona) || 0) * (1 - CAMA_EXTRA_DESCUENTO));
+}
+
+/** ¿Se puede ofrecer la cama extra? Solo con grupo impar de 3 o más y con al menos una doble. */
+export function admiteCamaExtra(personas: number): boolean {
+  const gente = Math.max(0, Math.round(personas) || 0);
+  return gente >= 3 && gente % 2 === 1;
+}
+
+/**
+ * Reparto automático (el de `tarifar.ts` y el cotizador web): pares en doble y el impar
+ * en individual, salvo que todo el grupo vaya en individual. Con `camaExtra` (y grupo
+ * impar de 3 o más) el impar no va en individual: duerme en cama extra en una doble.
+ */
+export function repartoAutomatico(
+  personas: number,
+  todosIndividuales = false,
+  camaExtra = false,
+): { dobles: number; individuales: number; camaExtra: number } {
   const gente = Math.max(0, Math.round(personas) || 0);
   const dobles = todosIndividuales ? 0 : Math.floor(gente / 2);
-  return { dobles, individuales: gente - dobles * 2 };
+  const sobran = gente - dobles * 2;
+  if (!todosIndividuales && camaExtra && admiteCamaExtra(gente)) {
+    return { dobles, individuales: 0, camaExtra: sobran };
+  }
+  return { dobles, individuales: sobran, camaExtra: 0 };
 }
 
 /** Etiqueta que refleja el reparto REAL de habitaciones, no la modalidad pedida. */
-export function etiquetaReparto(tipo: TipoAlojamiento, dobles: number, individuales: number): string {
+export function etiquetaReparto(tipo: TipoAlojamiento, dobles: number, individuales: number, camaExtra = 0): string {
   const tipoNombre = tipo === "hotel" ? "Hotel" : "Pensión";
+  if (camaExtra > 0 && dobles > 0) {
+    // "cama extra" en la etiqueta es la marca que leen el PDF y la documentación de viaje.
+    return `${tipoNombre} · ${dobles} ${dobles === 1 ? "doble" : "dobles"} + 3ª persona en cama extra`;
+  }
   if (individuales === 0) return `${tipoNombre}, habitación doble`;
   if (dobles === 0) return `${tipoNombre}, habitación individual`;
   return `${tipoNombre} · ${dobles} ${dobles === 1 ? "doble" : "dobles"} + ${individuales} individual${individuales === 1 ? "" : "es"}`;
+}
+
+/** Texto para el viajero: "1 habitación doble + 3ª persona en cama extra". */
+export function textoReparto(dobles: number, individuales: number, camaExtra = 0): string {
+  const partes: string[] = [];
+  if (dobles) partes.push(dobles === 1 ? "1 habitación doble" : `${dobles} habitaciones dobles`);
+  if (camaExtra) partes.push("3ª persona en cama extra");
+  if (individuales) partes.push(individuales === 1 ? "1 habitación individual" : `${individuales} habitaciones individuales`);
+  return partes.join(" + ") || "—";
 }
 
 /** Slugs que un reparto automático necesita tarifados, en orden doble → individual. */
@@ -99,6 +146,7 @@ export function renglonesDelReparto(
   individuales: number,
   cs: Record<string, number | string | null | undefined>,
   pilgrim: Record<string, number | string | null | undefined>,
+  camaExtra = 0,
 ): RenglonPersona[] {
   const num = (v: unknown) => {
     const n = Number(String(v ?? "").trim().replace(",", "."));
@@ -108,6 +156,18 @@ export function renglonesDelReparto(
   if (dobles > 0) {
     const slug: ModalitySlug = `${tipo}_doble`;
     out.push({ etiqueta: MODALITY_LABELS[slug], personas: dobles * 2, cs: num(cs[slug]), pilgrim: num(pilgrim[slug]) });
+  }
+  if (camaExtra > 0 && dobles > 0) {
+    // Sale del precio de la doble: sin precio de doble no hay cama extra que cobrar.
+    const slug: ModalitySlug = `${tipo}_doble`;
+    const csDoble = num(cs[slug]);
+    const pilDoble = num(pilgrim[slug]);
+    out.push({
+      etiqueta: `${MODALITY_LABELS[slug]} · 3ª persona en cama extra (−10 %)`,
+      personas: camaExtra,
+      cs: csDoble > 0 ? precioCamaExtra(csDoble) : 0,
+      pilgrim: pilDoble > 0 ? precioCamaExtra(pilDoble) : 0,
+    });
   }
   if (individuales > 0) {
     const slug: ModalitySlug = `${tipo}_single`;

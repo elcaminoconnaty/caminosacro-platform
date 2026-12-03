@@ -493,13 +493,13 @@ export function BikeCatalogPDF({ bikes, coverImage, photos }: BikeCatalogPDFProp
           <Text style={s.ctaEyebrow}>SIGUIENTE PASO</Text>
           <Text style={s.ctaTitle}>¿Cuál te llevás?</Text>
           <Text style={s.ctaText}>
-            Escribile a Nico con la gama que te gustó y tus fechas. Él confirma disponibilidad, te
+            Escribile a Naty con la gama que te gustó y tus fechas. Ella confirma disponibilidad, te
             arma la cotización con el alquiler incluido y te acompaña hasta que estés pedaleando.
           </Text>
           <View style={s.ctaContacts}>
             <View style={s.ctaContact}>
               <Text style={s.ctaContactLabel}>WHATSAPP</Text>
-              <Text style={s.ctaContactValue}>+57 300 491 0929</Text>
+              <Text style={s.ctaContactValue}>+57 301 431 4296</Text>
             </View>
             <View style={s.ctaContact}>
               <Text style={s.ctaContactLabel}>WEB</Text>

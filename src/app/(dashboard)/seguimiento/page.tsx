@@ -121,19 +121,30 @@ export default async function SeguimientoPage() {
   let borradores: Record<string, SolicitudPrecio> = {};
   let pilgrimEmail = "";
   if (pendientes.length > 0) {
-    const [{ data: rutas }, ajustes, mensajes, firmantes] = await Promise.all([
+    const idsExpediente = pendientes.map((l) => l.quote_id).filter((x): x is string => !!x);
+    const [{ data: rutas }, ajustes, mensajes, firmantes, { data: repartos }] = await Promise.all([
       // Solo el tramo: la duración no va en el correo, la pone Pilgrim.
       supabase.from("routes").select("slug,origin,destination"),
       getPilgrimSettings(supabase),
       getMensajes(supabase),
       getFirmantes(supabase),
+      // Si el visitante pidió cama extra para la 3ª persona, quedó en el reparto del
+      // expediente (`rooms_json.cama_extra`): la solicitud a Pilgrim tiene que decirlo.
+      idsExpediente.length > 0
+        ? supabase.from("quotes").select("id,rooms_json").in("id", idsExpediente)
+        : Promise.resolve({ data: [] as Array<{ id: string; rooms_json: unknown }> }),
     ]);
+    const conCamaExtra = new Set(
+      ((repartos ?? []) as Array<{ id: string; rooms_json: unknown }>)
+        .filter((q) => (Number((q.rooms_json as { cama_extra?: number } | null)?.cama_extra) || 0) > 0)
+        .map((q) => q.id),
+    );
     pilgrimEmail = ajustes.email;
     const porSlug = new Map((rutas ?? []).map((r) => [r.slug as string, r]));
     borradores = Object.fromEntries(
       pendientes.map((l) => [
         l.id,
-        armarSolicitudPrecio(l, porSlug.get(l.route_slug) ?? null, {
+        armarSolicitudPrecio({ ...l, cama_extra: !!l.quote_id && conCamaExtra.has(l.quote_id) }, porSlug.get(l.route_slug) ?? null, {
           contacto: ajustes.contacto,
           proveedor: ajustes.nombre,
           // Quien firma es el de Configuración, no un nombre escrito en el código; en

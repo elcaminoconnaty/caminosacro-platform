@@ -191,8 +191,12 @@ export async function renderAndStoreQuotePdf(
   const tipoAloj = m.includes("hotel") ? "hotel" : m.includes("pensión") || m.includes("pension") ? "pension" : null;
   const hasDoble = m.includes("doble");
   const hasSingle = m.includes("single") || m.includes("individual");
+  // "· 1 doble + 3ª persona en cama extra" menciona solo la doble, pero no es una sola
+  // habitación: lo cubre roomBreakdown, igual que el mixto.
+  const hasCamaExtra = m.includes("cama extra");
   let chosenSlug: "pension_doble" | "pension_single" | "hotel_doble" | "hotel_single" | null = null;
-  if (tipoAloj && hasSingle && !hasDoble) chosenSlug = `${tipoAloj}_single`;
+  if (hasCamaExtra) chosenSlug = null;
+  else if (tipoAloj && hasSingle && !hasDoble) chosenSlug = `${tipoAloj}_single`;
   else if (tipoAloj && hasDoble && !hasSingle) chosenSlug = `${tipoAloj}_doble`;
 
   type Block = { label: string; subLabel: string; pricePerPerson: number; isSelected: boolean };
@@ -276,19 +280,42 @@ export async function renderAndStoreQuotePdf(
     individuales?: number;
     tarifa_doble?: number;
     tarifa_single?: number;
+    cama_extra?: number;
+    tarifa_cama_extra?: number;
   } | null;
   const roomBreakdown =
-    rooms && (Number(rooms.dobles) || 0) > 0 && (Number(rooms.individuales) || 0) > 0
+    rooms && (Number(rooms.dobles) || 0) > 0 && ((Number(rooms.individuales) || 0) > 0 || (Number(rooms.cama_extra) || 0) > 0)
       ? {
           tipo: (rooms.tipo === "hotel" ? "hotel" : "pension") as "pension" | "hotel",
           dobles: Number(rooms.dobles) || 0,
           individuales: Number(rooms.individuales) || 0,
           tarifa_doble: Number(rooms.tarifa_doble) || 0,
           tarifa_single: Number(rooms.tarifa_single) || 0,
+          cama_extra: Number(rooms.cama_extra) || 0,
+          tarifa_cama_extra: Number(rooms.tarifa_cama_extra) || 0,
         }
       : null;
 
-  if (priceBlocks.length === 0 && roomBreakdown && roomBreakdown.tarifa_doble > 0 && roomBreakdown.tarifa_single > 0) {
+  if (priceBlocks.length === 0 && roomBreakdown && roomBreakdown.cama_extra > 0 && roomBreakdown.tarifa_doble > 0 && roomBreakdown.tarifa_cama_extra > 0) {
+    // Doble + 3ª persona en cama extra: las dos tarifas que de verdad se cobran.
+    const tipoLabel = roomBreakdown.tipo === "hotel" ? "HOTEL" : "PENSIÓN";
+    priceBlocks.push(
+      {
+        label: `${tipoLabel} DOBLE`,
+        subLabel: "baño privado · por persona",
+        pricePerPerson: roomBreakdown.tarifa_doble + effectiveSuppPerPerson,
+        isSelected: true,
+      },
+      {
+        label: "3ª PERSONA · CAMA EXTRA",
+        subLabel: "en habitación doble · 10 % dto. · por persona",
+        pricePerPerson: roomBreakdown.tarifa_cama_extra + effectiveSuppPerPerson,
+        isSelected: false,
+      },
+    );
+  }
+
+  if (priceBlocks.length === 0 && roomBreakdown && roomBreakdown.individuales > 0 && roomBreakdown.tarifa_doble > 0 && roomBreakdown.tarifa_single > 0) {
     const tipoLabel = roomBreakdown.tipo === "hotel" ? "HOTEL" : "PENSIÓN";
     priceBlocks.push(
       {

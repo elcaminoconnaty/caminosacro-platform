@@ -13,6 +13,8 @@ const solicitudSchema = z.object({
   start_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   people: z.number().int().min(1).max(12),
   todos_individuales: z.boolean().default(false),
+  // Grupo impar: la persona que sobra en cama extra (−10 % sobre la doble) en vez de individual.
+  cama_extra: z.boolean().default(false),
   full_name: z.string().trim().min(2).max(120),
   email: z.string().trim().email().max(160),
   phone: z.string().trim().min(6).max(40),

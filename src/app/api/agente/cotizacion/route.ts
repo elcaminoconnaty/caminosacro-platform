@@ -9,6 +9,8 @@ const solicitudSchema = z.object({
   modalidad: z.enum(["pension_doble", "pension_single", "hotel_doble", "hotel_single"]),
   start_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   people: z.number().int().min(1).max(MAX_PERSONAS_AGENTE),
+  // Grupo impar: la persona que sobra en cama extra (−10 % sobre la doble) en vez de individual.
+  cama_extra: z.boolean().optional(),
   full_name: z.string().trim().min(2).max(120),
   phone: z.string().trim().min(6).max(40),
   email: z.string().trim().email().max(160).optional().nullable(),

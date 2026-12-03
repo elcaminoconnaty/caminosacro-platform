@@ -5,6 +5,7 @@ import { detectSeason, type SeasonSupplements } from "@/lib/seasons";
 import { crearCotizacionPublica, type ResultadoCotizacion } from "./actions";
 import { MODALIDADES, WHATSAPP_VENTAS } from "./constants";
 import { fallbackPriceNote, quoteYear } from "@/lib/pricing/year";
+import { admiteCamaExtra, precioCamaExtra } from "@/lib/quotes/precioPorPersona";
 
 export type PublicRoute = {
   id: string;
@@ -54,6 +55,8 @@ export default function PublicQuoter({
   const [modality, setModality] = useState("");
   const [startDate, setStartDate] = useState("");
   const [people, setPeople] = useState(2);
+  // Grupo impar en doble: la persona que sobra en cama extra (−10 %) en vez de individual.
+  const [camaExtra, setCamaExtra] = useState(false);
 
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
@@ -87,7 +90,18 @@ export default function PublicQuoter({
   const salidaYear = quoteYear(startDate || null);
   const tarifas = useMemo(() => tarifasDe(route, salidaYear), [route, salidaYear]);
   const precioPersona = modality ? tarifas.prices[modality] ?? 0 : 0;
-  const base = precioPersona * people;
+  // Grupo impar (3, 5…) en habitación doble: las parejas en doble y la persona que sobra en
+  // individual (por defecto) o en cama extra dentro de una doble, con 10 % de descuento.
+  // Es la misma cuenta que hace el servidor al guardar.
+  const tipoElegido = modality.startsWith("hotel") ? "hotel" : "pension";
+  const enDobleImpar = modality.endsWith("_doble") && admiteCamaExtra(people);
+  const precioIndividual = tarifas.prices[`${tipoElegido}_single`] ?? 0;
+  const precioExtra = precioCamaExtra(precioPersona);
+  // Sin tarifa individual cargada, la cama extra es la única opción con precio.
+  const usaCamaExtra = enDobleImpar && (camaExtra || precioIndividual <= 0);
+  const enDoble = enDobleImpar ? people - 1 : people;
+  const precioSobrante = usaCamaExtra ? precioExtra : precioIndividual;
+  const base = enDobleImpar ? enDoble * precioPersona + precioSobrante : precioPersona * people;
   const suplemento = season.surcharge_per_person_cs * people;
   const total = base + suplemento;
   const totalCop = trmEurCop ? Math.round(total * trmEurCop) : null;
@@ -106,6 +120,7 @@ export default function PublicQuoter({
           modality: modality as "pension_doble" | "pension_single" | "hotel_doble" | "hotel_single",
           start_date: startDate,
           people,
+          cama_extra: usaCamaExtra,
           full_name: fullName,
           email,
           phone,
@@ -297,14 +312,56 @@ export default function PublicQuoter({
             })}
           </div>
 
+          {enDobleImpar && precioPersona > 0 && (
+            <fieldset className="mt-5 rounded-xl border border-border p-4 text-sm">
+              <legend className="px-1 text-xs text-muted">Son {people}: ¿cómo duerme la persona que queda sola?</legend>
+              {precioIndividual > 0 && (
+                <label className="flex cursor-pointer items-start gap-2">
+                  <input type="radio" name="cama_extra" checked={!usaCamaExtra} onChange={() => setCamaExtra(false)} className="mt-1" />
+                  <span>
+                    <span className="font-medium text-bosque">Habitación individual</span>
+                    <span className="text-muted"> · {eur(precioIndividual)} por persona</span>
+                  </span>
+                </label>
+              )}
+              <label className="mt-2 flex cursor-pointer items-start gap-2">
+                <input type="radio" name="cama_extra" checked={usaCamaExtra} onChange={() => setCamaExtra(true)} className="mt-1" />
+                <span>
+                  <span className="font-medium text-bosque">Cama extra en una habitación doble</span>
+                  <span className="text-muted"> · {eur(precioExtra)} por persona</span>
+                </span>
+              </label>
+              <p className="mt-3 rounded-lg bg-bosque/5 px-3 py-2 text-[12px] text-bosque">
+                La 3ª persona en cama extra tiene <b>10 % de descuento</b> sobre el precio por persona en habitación doble.
+              </p>
+            </fieldset>
+          )}
+
           {listo && (
             <div className="mt-6 rounded-xl bg-crema p-5">
-              <div className="flex items-baseline justify-between text-sm">
-                <span className="text-muted">
-                  {eur(precioPersona)} × {people} {people === 1 ? "persona" : "personas"}
-                </span>
-                <span className="text-fg">{eur(base)}</span>
-              </div>
+              {enDobleImpar ? (
+                <>
+                  <div className="flex items-baseline justify-between text-sm">
+                    <span className="text-muted">
+                      {eur(precioPersona)} × {enDoble} personas en habitación doble
+                    </span>
+                    <span className="text-fg">{eur(precioPersona * enDoble)}</span>
+                  </div>
+                  <div className="mt-1 flex items-baseline justify-between text-sm">
+                    <span className="text-muted">
+                      {usaCamaExtra ? "3ª persona en cama extra" : "1 persona en habitación individual"} ({eur(precioSobrante)})
+                    </span>
+                    <span className="text-fg">{eur(precioSobrante)}</span>
+                  </div>
+                </>
+              ) : (
+                <div className="flex items-baseline justify-between text-sm">
+                  <span className="text-muted">
+                    {eur(precioPersona)} × {people} {people === 1 ? "persona" : "personas"}
+                  </span>
+                  <span className="text-fg">{eur(base)}</span>
+                </div>
+              )}
               {suplemento > 0 && (
                 <div className="mt-1 flex items-baseline justify-between text-sm">
                   <span className="text-muted">
@@ -425,7 +482,7 @@ function RutaAMedida({
   onClose: () => void;
 }) {
   const texto = encodeURIComponent(
-    `Hola Nico, quiero una cotización personalizada para ${ruta.name}.`,
+    `Hola Naty, quiero una cotización personalizada para ${ruta.name}.`,
   );
   return (
     <div

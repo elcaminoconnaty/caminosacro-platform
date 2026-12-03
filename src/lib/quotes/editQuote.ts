@@ -179,6 +179,9 @@ export async function actualizarCotizacion(
         : "pension"
       : (guardada?.tipo ?? null);
     const todosIndividuales = modalidad ? modalidad.endsWith("_single") : (guardada?.todosIndividuales ?? false);
+    // La cama extra elegida se conserva al retarifar (cambio de fecha, de ruta o de
+    // personas); si el grupo deja de ser impar, el reparto la descarta solo.
+    const camaExtra = !todosIndividuales && (Number((quote.rooms_json as { cama_extra?: number } | null)?.cama_extra) || 0) > 0;
     if (!tipo) {
       return {
         ok: false,
@@ -194,7 +197,7 @@ export async function actualizarCotizacion(
     }
     const gente = personas ?? (Number(quote.people) || 1);
 
-    const r = await tarifarRuta(supabase, { route, tipo, todosIndividuales, personas: gente, startDate: inicio });
+    const r = await tarifarRuta(supabase, { route, tipo, todosIndividuales, camaExtra, personas: gente, startDate: inicio });
     // Nada se guarda si la tarifa no existe: la cotización queda exactamente como estaba.
     if (!r.ok) return { ok: false, status: r.status, error: r.error, detalle: r.detalle };
     const t = r.tarifa;

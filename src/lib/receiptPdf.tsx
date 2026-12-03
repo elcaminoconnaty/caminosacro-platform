@@ -267,7 +267,7 @@ export function ReceiptPDF({
         </View>
 
         <Text style={styles.footer} fixed>
-          Camino Sacro · El Camino con Naty · caminosacro.com · WhatsApp +57 300 491 0929
+          Camino Sacro · El Camino con Naty · caminosacro.com · WhatsApp +57 301 431 4296
         </Text>
       </Page>
     </Document>

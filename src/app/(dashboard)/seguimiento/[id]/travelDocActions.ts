@@ -111,6 +111,11 @@ function sumarDias(isoDate: string, dias: number): string {
 /** "1 Habitación individual" / "2 Habitaciones dobles", a partir de la modalidad vendida. */
 function etiquetaHabitacion(personas: number, modality: string | null): string {
   const m = (modality || "").toLowerCase();
+  // "Pensión · 1 doble + 3ª persona en cama extra": la persona que sobra duerme en la doble.
+  if (m.includes("cama extra")) {
+    const dobles = Math.max(1, Math.floor(personas / 2));
+    return `${dobles === 1 ? "1 Habitación doble" : `${dobles} Habitaciones dobles`} + cama extra (3ª persona)`;
+  }
   if (m.includes("individual") || m.includes("single") || personas === 1) {
     return personas === 1 ? "1 Habitación individual" : `${personas} Habitaciones individuales`;
   }

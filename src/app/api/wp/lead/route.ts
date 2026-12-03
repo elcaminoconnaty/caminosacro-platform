@@ -7,6 +7,8 @@ import { autorizado, noAutorizado } from "../auth";
 import { VENTANA_ENVIO_REPETIDO_MS } from "@/lib/enviosRepetidos";
 import { columnasOrigen, origenSchema } from "@/lib/marketing/origen";
 import { crearCotizacionSinPrecio } from "@/lib/quotes/leadQuote";
+import { admiteCamaExtra } from "@/lib/quotes/precioPorPersona";
+import { textoHabitaciones } from "@/lib/leads/solicitudPrecio";
 
 export const dynamic = "force-dynamic";
 
@@ -36,6 +38,8 @@ const solicitudSchema = z.object({
   tipo: z.enum(["pension", "hotel"]),
   start_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   people: z.number().int().min(1).max(12),
+  // Grupo impar: la persona que sobra en cama extra (−10 % sobre la doble) en vez de individual.
+  cama_extra: z.boolean().default(false),
   full_name: z.string().trim().min(2).max(120),
   email: z.string().trim().email().max(160),
   phone: z.string().trim().min(6).max(40),
@@ -108,6 +112,7 @@ export async function POST(request: Request) {
     `• Salida: ${fecha}`,
     `• Personas: ${personas}`,
     `• Alojamiento: ${alojamiento}`,
+    ...(datos.cama_extra && admiteCamaExtra(datos.people) ? [`• Habitaciones: ${textoHabitaciones(datos.people, true)}`] : []),
   ].join("\n");
 
   // 1. Acuse al visitante. Sin plazos prometidos: no dependen de nosotros.
@@ -119,7 +124,7 @@ export async function POST(request: Request) {
     ? `Hola ${datos.full_name},\n\n`
       + `Gracias por escribirnos. Esto es lo que nos pediste:\n\n${resumen}\n\n`
       + `Las tarifas oficiales de ${anio} todavía no están publicadas, así que preferimos `
-      + `no darte una cifra que después cambie. En cuanto las tengamos confirmadas, Nico te `
+      + `no darte una cifra que después cambie. En cuanto las tengamos confirmadas, Naty te `
       + `escribe con el precio de tu Camino.\n\n`
       + `Si quieres adelantar la conversación, escríbele por WhatsApp: ${wa}\n\n`
       + `Buen Camino,\nCamino Sacro`
@@ -127,7 +132,7 @@ export async function POST(request: Request) {
       + `Gracias por escribirnos. Esto es lo que nos pediste:\n\n${resumen}\n\n`
       + `Esta ruta la armamos a medida: el itinerario, las etapas y los alojamientos se `
       + `ajustan a tus fechas y a tu grupo, así que no tiene una tarifa fija publicada. `
-      + `Nico te prepara la propuesta con tus fechas exactas.\n\n`
+      + `Naty te prepara la propuesta con tus fechas exactas.\n\n`
       + `Si quieres adelantar la conversación, escríbele por WhatsApp: ${wa}\n\n`
       + `Buen Camino,\nCamino Sacro`;
 
@@ -257,6 +262,7 @@ export async function POST(request: Request) {
       phone: datos.phone,
       marketing_optin: datos.marketing_optin,
       code_web: codigo || null,
+      cama_extra: datos.cama_extra,
     });
     if (expediente.ok) {
       quoteId = expediente.id;

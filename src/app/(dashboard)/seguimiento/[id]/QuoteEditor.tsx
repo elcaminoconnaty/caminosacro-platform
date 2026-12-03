@@ -7,6 +7,7 @@ import SuplementoIncluidoCheck from "@/components/SuplementoIncluidoCheck";
 import { QUOTE_STATUSES, STATUS_LABELS, DEFAULT_STATUS, statusLabel } from "@/lib/quoteStatus";
 import { MODALITY_LABELS, MODALITY_SLUGS, quoteYear, ratesForYear, type ModalitySlug } from "@/lib/pricing/year";
 import RoomsPanel from "@/components/RoomsPanel";
+import CamaExtraChoice from "@/components/CamaExtraChoice";
 import {
   MODALIDAD_A_MEDIDA,
   etiquetaHabitaciones,
@@ -21,6 +22,8 @@ import {
   etiquetaReparto,
   eurPP,
   notaPrecioPorPersona,
+  precioCamaExtra,
+  CAMA_EXTRA_DESCUENTO,
   renglonLibre,
   renglonesDeFilas,
   renglonesDelReparto,
@@ -256,6 +259,10 @@ export default function QuoteEditor({
   const aMedida = modality === MODALIDAD_A_MEDIDA;
   const roomTotals = useMemo(() => totalesHabitacion(roomRows), [roomRows]);
   const [people, setPeople] = useState<number>(storedPeople);
+  // Grupo impar: ¿la persona que sobra va en cama extra (−10 % sobre la doble)? Por defecto,
+  // individual; una cotización que ya la traía abre con la cama extra marcada.
+  const camaExtraGuardada = (Number(roomsGuardado?.cama_extra) || 0) > 0;
+  const [camaExtraElegida, setCamaExtraElegida] = useState<boolean>(camaExtraGuardada);
   const [startDate, setStartDate] = useState<string>(quote.start_date ?? "");
   const [endDate, setEndDate] = useState<string>(quote.end_date ?? "");
   const [autoLink, setAutoLink] = useState(true); // true = recalcular cuando cambian ruta/modalidad/personas
@@ -328,7 +335,9 @@ export default function QuoteEditor({
   const esTipo = tipoElegido != null;
   const libre = !esTipo && !aMedida;
   const todosIndividuales = modalityToSlug(modality)?.endsWith("_single") ?? false;
-  const { dobles, individuales } = esTipo ? repartoAutomatico(people, todosIndividuales) : { dobles: 0, individuales: 0 };
+  const { dobles, individuales, camaExtra } = esTipo
+    ? repartoAutomatico(people, todosIndividuales, camaExtraElegida)
+    : { dobles: 0, individuales: 0, camaExtra: 0 };
 
   // ---- Precios POR PERSONA (ver @/lib/quotes/precioPorPersona) ----
   //
@@ -343,13 +352,16 @@ export default function QuoteEditor({
       if (n > 0) out[slug] = n.toFixed(2);
     }
     if (tipoGuardado && filasGuardadas.length === 0) {
-      const r0 = repartoAutomatico(storedPeople, todosIndividualesGuardado);
+      const r0 = repartoAutomatico(storedPeople, todosIndividualesGuardado, camaExtraGuardada);
       const slots = slotsDelReparto(tipoGuardado, r0.dobles, r0.individuales);
+      // Con cama extra la base es (pares × doble) + (1 × doble −10 %): el precio de la doble
+      // se despeja de ahí, no de base ÷ personas.
+      const personasEquivalentes = r0.dobles * 2 + r0.camaExtra * (1 - CAMA_EXTRA_DESCUENTO);
       for (const slug of slots) {
         if (out[slug]) continue;
         const deRooms = positivo(slug.endsWith("_doble") ? roomsGuardado?.tarifa_doble : roomsGuardado?.tarifa_single);
         if (deRooms > 0) out[slug] = deRooms.toFixed(2);
-        else if (slots.length === 1 && storedBase > 0) out[slug] = dosDecimales(storedBase / storedPeople);
+        else if (slots.length === 1 && storedBase > 0) out[slug] = dosDecimales(storedBase / (r0.camaExtra > 0 ? personasEquivalentes : storedPeople));
       }
     }
     return out;
@@ -361,7 +373,7 @@ export default function QuoteEditor({
   const [pilgrimRates, setPilgrimRates] = useState<Record<string, string>>(() => {
     const out: Record<string, string> = {};
     if (!tipoGuardado || filasGuardadas.length > 0) return out;
-    const r0 = repartoAutomatico(storedPeople, todosIndividualesGuardado);
+    const r0 = repartoAutomatico(storedPeople, todosIndividualesGuardado, camaExtraGuardada);
     const slots = slotsDelReparto(tipoGuardado, r0.dobles, r0.individuales);
     for (const slug of slots) {
       const deRooms = positivo(slug.endsWith("_doble") ? roomsGuardado?.pilgrim_doble : roomsGuardado?.pilgrim_single);
@@ -370,7 +382,9 @@ export default function QuoteEditor({
     const faltan = slots.filter((s) => !out[s]);
     if (faltan.length === 0 || storedCost <= 0) return out;
     if (slots.length === 1) {
-      out[slots[0]] = dosDecimales(storedCost / storedPeople);
+      // Con cama extra el costo es (pares × doble) + (1 × doble −10 %): se despeja la doble.
+      const equivalentes = r0.camaExtra > 0 ? r0.dobles * 2 + r0.camaExtra * (1 - CAMA_EXTRA_DESCUENTO) : storedPeople;
+      out[slots[0]] = dosDecimales(storedCost / equivalentes);
       return out;
     }
     // Dos habitaciones sin costo desglosado: el catálogo del año de salida, si cuadra.
@@ -473,9 +487,9 @@ export default function QuoteEditor({
   // Los renglones del precio por persona: de acá sale TODA la plata del grupo.
   const renglones = useMemo(() => {
     if (aMedida) return renglonesDeFilas(roomRows);
-    if (esTipo) return renglonesDelReparto(tipoElegido, dobles, individuales, rates, pilgrimRates);
+    if (esTipo) return renglonesDelReparto(tipoElegido, dobles, individuales, rates, pilgrimRates, camaExtra);
     return renglonLibre(modality || "Alojamiento", people, numOrNull(libreCs) ?? 0, numOrNull(librePilgrim) ?? 0);
-  }, [aMedida, esTipo, tipoElegido, roomRows, modality, dobles, individuales, rates, pilgrimRates, people, libreCs, librePilgrim]);
+  }, [aMedida, esTipo, tipoElegido, roomRows, modality, dobles, individuales, camaExtra, rates, pilgrimRates, people, libreCs, librePilgrim]);
   const totales = useMemo(() => totalesDeRenglones(renglones), [renglones]);
   const baseEur = totales.baseEur;
   const costBaseEur = totales.costBaseEur;
@@ -556,7 +570,7 @@ export default function QuoteEditor({
       // personas dice "1 doble + 1 individual", que es lo que el PDF sabe desglosar en dos
       // tarjetas. "Pensión doble" a secas con grupo impar hacía que el PDF pintara una sola
       // tarjeta con la base ÷ personas, un precio que nadie paga.
-      formData.set("modality", etiquetaReparto(tipoElegido, dobles, individuales));
+      formData.set("modality", etiquetaReparto(tipoElegido, dobles, individuales, camaExtra));
       // El reparto se REESCRIBE con las personas y la modalidad actuales, con la tarifa y
       // el costo Pilgrim POR PERSONA de cada habitación (§2.4 y migración 0038): de este
       // campo salen la línea "Habitaciones" del pedido a Pilgrim, la acomodación del
@@ -571,6 +585,14 @@ export default function QuoteEditor({
           tarifa_single: numOrNull(rates[`${tipoElegido}_single`]) ?? 0,
           pilgrim_doble: numOrNull(pilgrimRates[`${tipoElegido}_doble`]) ?? 0,
           pilgrim_single: numOrNull(pilgrimRates[`${tipoElegido}_single`]) ?? 0,
+          // 3ª persona en cama extra: doble −10 %, en venta y en costo Pilgrim.
+          ...(camaExtra > 0
+            ? {
+                cama_extra: camaExtra,
+                tarifa_cama_extra: precioCamaExtra(numOrNull(rates[`${tipoElegido}_doble`]) ?? 0),
+                pilgrim_cama_extra: precioCamaExtra(numOrNull(pilgrimRates[`${tipoElegido}_doble`]) ?? 0),
+              }
+            : {}),
         }),
       );
       // Precios de las tarjetas del PDF: solo los que tienen valor.
@@ -847,9 +869,11 @@ export default function QuoteEditor({
             className={`mt-1 w-full px-3 py-2 rounded-md border border-border ${aMedida ? "bg-taupe/40 text-muted" : "bg-white"}`}
           />
         </label>
-        <label className="block md:col-span-2">
+        {/* div y no label: adentro van los radios de la cama extra. */}
+        <div className="block md:col-span-2">
           <span className="text-xs text-muted">Alojamiento</span>
           <select
+            aria-label="Alojamiento"
             value={modality}
             onChange={(e) => setModality(e.target.value)}
             className="mt-1 w-full px-3 py-2 rounded-md border border-border bg-white"
@@ -859,12 +883,23 @@ export default function QuoteEditor({
           </select>
           <span className="text-[11px] text-muted mt-0.5 inline-block">
             {esTipo
-              ? `Reparto: ${dobles > 0 ? `${dobles} hab. ${dobles === 1 ? "doble" : "dobles"}` : ""}${dobles > 0 && individuales > 0 ? " + " : ""}${individuales > 0 ? `${individuales} individual${individuales === 1 ? "" : "es"}` : ""} para ${people} ${people === 1 ? "persona" : "personas"}. Se guarda como «${etiquetaReparto(tipoElegido, dobles, individuales)}».`
+              ? `Reparto: ${dobles > 0 ? `${dobles} hab. ${dobles === 1 ? "doble" : "dobles"}` : ""}${dobles > 0 && individuales > 0 ? " + " : ""}${individuales > 0 ? `${individuales} individual${individuales === 1 ? "" : "es"}` : ""}${camaExtra > 0 ? " + 3ª persona en cama extra" : ""} para ${people} ${people === 1 ? "persona" : "personas"}. Se guarda como «${etiquetaReparto(tipoElegido, dobles, individuales, camaExtra)}».`
               : aMedida
                 ? `Reparto tecleado abajo: ${roomTotals.habitaciones} hab. para ${roomTotals.personas} ${roomTotals.personas === 1 ? "persona" : "personas"}.`
                 : "Alojamiento de texto libre: un precio por persona para todo el grupo. Si cada habitación tiene su precio, elegí \"Habitaciones a medida\"."}
           </span>
-        </label>
+          {esTipo && !todosIndividuales && (
+            <div className="mt-2">
+              <CamaExtraChoice
+                people={people}
+                camaExtra={camaExtraElegida}
+                onChange={setCamaExtraElegida}
+                precioDoble={numOrNull(rates[`${tipoElegido}_doble`]) ?? 0}
+                precioIndividual={numOrNull(rates[`${tipoElegido}_single`]) ?? 0}
+              />
+            </div>
+          )}
+        </div>
 
         {/* Bloque precios con auto-fill */}
         <div className="md:col-span-3 bg-taupe/30 border border-border rounded-lg p-3 space-y-3">
@@ -1122,6 +1157,11 @@ function precioPorPersonaGuardado(quote: Quote): string {
     if (dobles > 0 && positivo(rooms.tarifa_doble) > 0) {
       const pil = positivo(rooms.pilgrim_doble);
       partes.push(`${MODALITY_LABELS[`${tipo}_doble`]} ${eurPP(positivo(rooms.tarifa_doble))}${pil > 0 ? ` (Pilgrim ${eurPP(pil)})` : ""} × ${dobles * 2}`);
+    }
+    const camaExtra = Number(rooms.cama_extra) || 0;
+    if (camaExtra > 0 && positivo(rooms.tarifa_cama_extra) > 0) {
+      const pil = positivo(rooms.pilgrim_cama_extra);
+      partes.push(`3ª persona en cama extra (−10 %) ${eurPP(positivo(rooms.tarifa_cama_extra))}${pil > 0 ? ` (Pilgrim ${eurPP(pil)})` : ""} × ${camaExtra}`);
     }
     if (individuales > 0 && positivo(rooms.tarifa_single) > 0) {
       const pil = positivo(rooms.pilgrim_single);

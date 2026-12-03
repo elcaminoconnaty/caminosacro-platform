@@ -14,7 +14,8 @@ import { marcarCotizacionEnviada } from "@/lib/quotes/marcarEnviada";
 import { DEFAULT_STATUS } from "@/lib/quoteStatus";
 import { mensajeError } from "@/lib/errors";
 import { MODALIDAD_LABEL } from "./constants";
-import { fallbackPriceNote, quoteYear, ratesForYearWithFallback } from "@/lib/pricing/year";
+import { fallbackPriceNote, quoteYear, ratesForYear, ratesForYearWithFallback } from "@/lib/pricing/year";
+import { admiteCamaExtra, etiquetaReparto, precioCamaExtra } from "@/lib/quotes/precioPorPersona";
 
 const PDF_URL_TTL = 60 * 60 * 24 * 7; // 7 días: el cliente entra al PDF desde el correo, no en caliente.
 
@@ -23,6 +24,9 @@ const solicitudSchema = z.object({
   modality: z.enum(["pension_doble", "pension_single", "hotel_doble", "hotel_single"]),
   start_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   people: z.number().int().min(1).max(12),
+  // Grupo impar en habitación doble: la persona que sobra en cama extra (−10 % sobre la
+  // doble) en vez de individual. Por defecto, individual.
+  cama_extra: z.boolean().default(false),
   full_name: z.string().trim().min(2).max(120),
   email: z.string().trim().email().max(160),
   phone: z.string().trim().min(6).max(40),
@@ -82,11 +86,13 @@ export async function crearCotizacionPublica(entrada: SolicitudPublica): Promise
     supabase.from("routes").select("id,name,days").eq("id", datos.route_id).eq("active", true).maybeSingle(),
     // Todos los años: se elige el del viaje y, si aún no está cargado, el anterior con
     // aviso — el público necesita un número (ver @/lib/pricing/year).
+    // Las dos habitaciones del tipo elegido: un grupo impar en doble deja a alguien en
+    // individual (o en cama extra, que sale de la doble).
     supabase
       .from("pricing")
-      .select("year,price_cs,price_pilgrim")
+      .select("modality,year,price_cs,price_pilgrim")
       .eq("route_id", datos.route_id)
-      .eq("modality", datos.modality)
+      .in("modality", [datos.modality, datos.modality.replace(/_(doble|single)$/, "_doble"), datos.modality.replace(/_(doble|single)$/, "_single")])
       .eq("season", "regular"),
     supabase.from("settings").select("value").eq("key", "season_supplements").maybeSingle(),
   ]);
@@ -94,7 +100,9 @@ export async function crearCotizacionPublica(entrada: SolicitudPublica): Promise
   if (!route) return { ok: false, error: "Esa ruta ya no está disponible. Elige otra, por favor." };
 
   const salidaYear = quoteYear(datos.start_date);
-  const tarifas = ratesForYearWithFallback((priceRows || []) as Array<{ year: number | null; price_cs: number | string | null; price_pilgrim: number | string | null }>, salidaYear);
+  type FilaPrecio = { modality: string; year: number | null; price_cs: number | string | null; price_pilgrim: number | string | null };
+  const todas = (priceRows || []) as FilaPrecio[];
+  const tarifas = ratesForYearWithFallback(todas.filter((r) => r.modality === datos.modality), salidaYear);
   const priceRow = tarifas.rows[0] ?? null;
   const priceNote = tarifas.isFallback ? fallbackPriceNote(tarifas.year, salidaYear) : null;
   const precioPorPersona = Number(priceRow?.price_cs) || 0;
@@ -106,13 +114,46 @@ export async function crearCotizacionPublica(entrada: SolicitudPublica): Promise
   const endDate = route.days ? sumarDias(datos.start_date, route.days - 1) : datos.start_date;
   const season = detectSeason(datos.start_date, endDate, seasonConfig);
 
-  const baseEur = precioPorPersona * datos.people;
-  const suplementoEur = season.surcharge_per_person_cs * datos.people;
-  const totalEur = baseEur + suplementoEur;
+  // Grupo impar (3, 5…) en habitación doble: las parejas en doble y la persona que sobra en
+  // individual (por defecto) o en cama extra dentro de una doble (doble −10 %). Antes se
+  // cobraba el precio de la doble a todos, y la cotización guardada no coincidía con lo que
+  // después se le pedía a Pilgrim (1 doble + 1 individual).
+  const tipo = datos.modality.startsWith("hotel") ? "hotel" : "pension";
+  const enDobleImpar = datos.modality.endsWith("_doble") && admiteCamaExtra(datos.people);
+  const pilgrimDoble = Number(priceRow?.price_pilgrim) || 0;
+  let baseEur = precioPorPersona * datos.people;
   // Costo interno del proveedor: se guarda para el margen del dashboard, nunca se devuelve al navegador.
   // Desglosado como el lado cliente (base aparte del suplemento) para que
   // recompute_quote_money() pueda recalcularlo al agregar opcionales.
-  const costBaseEur = (Number(priceRow?.price_pilgrim) || 0) * datos.people;
+  let costBaseEur = pilgrimDoble * datos.people;
+  let modalidadEtiqueta = MODALIDAD_LABEL[datos.modality] ?? datos.modality;
+  let roomsJson: Record<string, unknown> | null = null;
+  if (enDobleImpar) {
+    const dobles = Math.floor(datos.people / 2);
+    // La individual del MISMO año que la doble (con o sin fallback), para no mezclar tarifas.
+    const single = ratesForYear(todas.filter((r) => r.modality === `${tipo}_single`), tarifas.year)[0] ?? null;
+    const tarifaSingle = Number(single?.price_cs) || 0;
+    const pilgrimSingle = Number(single?.price_pilgrim) || 0;
+    // Sin tarifa individual cargada, la única opción con precio es la cama extra.
+    const camaExtra = datos.cama_extra || tarifaSingle <= 0;
+    const tarifaExtra = camaExtra ? precioCamaExtra(precioPorPersona) : tarifaSingle;
+    const pilgrimExtra = camaExtra ? precioCamaExtra(pilgrimDoble) : pilgrimSingle;
+    baseEur = Math.round((dobles * 2 * precioPorPersona + tarifaExtra) * 100) / 100;
+    costBaseEur = Math.round((dobles * 2 * pilgrimDoble + pilgrimExtra) * 100) / 100;
+    modalidadEtiqueta = etiquetaReparto(tipo, dobles, camaExtra ? 0 : 1, camaExtra ? 1 : 0);
+    roomsJson = {
+      tipo,
+      dobles,
+      individuales: camaExtra ? 0 : 1,
+      tarifa_doble: precioPorPersona,
+      tarifa_single: tarifaSingle,
+      pilgrim_doble: pilgrimDoble,
+      pilgrim_single: pilgrimSingle,
+      ...(camaExtra ? { cama_extra: 1, tarifa_cama_extra: tarifaExtra, pilgrim_cama_extra: pilgrimExtra } : {}),
+    };
+  }
+  const suplementoEur = season.surcharge_per_person_cs * datos.people;
+  const totalEur = baseEur + suplementoEur;
   const suplementoCostEur = season.surcharge_per_person_pilgrim * datos.people;
   const costEur = costBaseEur + suplementoCostEur;
 
@@ -156,7 +197,8 @@ export async function crearCotizacionPublica(entrada: SolicitudPublica): Promise
       end_date: endDate,
       valid_until: sumarDias(new Date().toISOString().slice(0, 10), 30),
       people: datos.people,
-      modality: MODALIDAD_LABEL[datos.modality] ?? datos.modality,
+      modality: modalidadEtiqueta,
+      rooms_json: roomsJson,
       base_eur: baseEur,
       season_supplement_eur: suplementoEur,
       season_kind: season.type,
@@ -213,7 +255,7 @@ export async function crearCotizacionPublica(entrada: SolicitudPublica): Promise
     ruta: route.name,
     fecha_inicio: datos.start_date,
     personas: datos.people,
-    alojamiento: MODALIDAD_LABEL[datos.modality] ?? datos.modality,
+    alojamiento: modalidadEtiqueta,
     total_eur: totalEur,
     pdf_url: pdfUrl,
     subject: correo?.subject ?? null,
@@ -250,3 +292,4 @@ export async function crearCotizacionPublica(entrada: SolicitudPublica): Promise
 
   return { ok: true, code: quote.code, totalEur, pdfUrl, emailEnviado };
 }
+

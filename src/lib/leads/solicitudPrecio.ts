@@ -20,6 +20,7 @@
 
 import { renderTemplate } from "@/lib/emailTemplate";
 import { textosDe, type MensajesGuardados } from "@/lib/mensajes/plantillas";
+import { repartoAutomatico, textoReparto } from "@/lib/quotes/precioPorPersona";
 
 
 /** Lo único del lead que sale hacia Pilgrim. Lo que no está en este tipo, no viaja. */
@@ -31,6 +32,8 @@ export type LeadParaPilgrim = {
   start_date: string;
   people: number;
   full_name: string;
+  /** true = grupo impar con la persona que sobra en cama extra (no en individual). */
+  cama_extra?: boolean;
 };
 
 /**
@@ -73,18 +76,13 @@ function fechaLargaISO(iso: string): string {
  * cotiza el sitio. Tiene que coincidir: si a Pilgrim se le pide el precio de un reparto y
  * la web luego cotiza otro, el margen sale mal.
  */
-export function repartoHabitaciones(personas: number): { dobles: number; individuales: number } {
-  const dobles = Math.floor(personas / 2);
-  return { dobles, individuales: personas - dobles * 2 };
+export function repartoHabitaciones(personas: number, camaExtra = false): { dobles: number; individuales: number; camaExtra: number } {
+  return repartoAutomatico(personas, false, camaExtra);
 }
 
-export function textoHabitaciones(personas: number): string {
-  const { dobles, individuales } = repartoHabitaciones(personas);
-  const partes: string[] = [];
-  // "habitaciones", sin tilde: el plural la pierde.
-  if (dobles) partes.push(dobles === 1 ? "1 habitación doble" : `${dobles} habitaciones dobles`);
-  if (individuales) partes.push(`${individuales} habitación individual`);
-  return partes.join(" + ") || "—";
+export function textoHabitaciones(personas: number, camaExtra = false): string {
+  const r = repartoHabitaciones(personas, camaExtra);
+  return textoReparto(r.dobles, r.individuales, r.camaExtra);
 }
 
 /**
@@ -119,7 +117,7 @@ export function armarSolicitudPrecio(
     `Fecha de inicio:          ${fechaLargaISO(lead.start_date)}`,
     `Número de peregrinos:     ${personas}`,
     `Alojamiento:              ${alojamiento}`,
-    `Habitaciones:             ${textoHabitaciones(personas)}`,
+    `Habitaciones:             ${textoHabitaciones(personas, lead.cama_extra === true)}`,
   ];
 
   // Ruta — Peregrino | Referencia. Corto y en ese orden a propósito: en la bandeja de

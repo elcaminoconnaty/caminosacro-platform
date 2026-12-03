@@ -12,6 +12,7 @@ import { DEFAULT_STATUS } from "@/lib/quoteStatus";
 import { mensajeError } from "@/lib/errors";
 import { firmarPdf } from "@/lib/quotes/pdfUrl";
 import { sumarDias, tarifarRuta } from "@/lib/quotes/tarifar";
+import { admiteCamaExtra, precioCamaExtra } from "@/lib/quotes/precioPorPersona";
 import { VENTANA_ENVIO_REPETIDO_MS } from "@/lib/enviosRepetidos";
 import { columnasOrigen, type Origen } from "@/lib/marketing/origen";
 
@@ -47,17 +48,28 @@ export type SolicitudWordPress = {
   canal?: "wordpress" | "isabel";
   /** true = cada persona en habitación individual. La web siempre reparte en pares. */
   todos_individuales?: boolean;
+  /**
+   * true = en grupo impar la persona que sobra va en cama extra dentro de una doble
+   * (−10 % sobre la doble) en vez de en individual. Por defecto, individual.
+   */
+  cama_extra?: boolean;
   /** Solo canal isabel: lo que el viajero pidió en el chat y Nico debe revisar (p. ej. opcionales). */
   notas_extra?: string | null;
 } & Origen;
 
 export type DesgloseWordPress = {
   people: number;
-  rooms: { dobles: number; en_doble: number; individuales: number };
+  rooms: { dobles: number; en_doble: number; individuales: number; cama_extra: number };
   tarifa_doble: number;
   tarifa_indiv: number;
   coste_doble: number;
   coste_indiv: number;
+  /**
+   * Cama extra. `disponible` = el grupo es impar (3, 5…) y se le puede ofrecer; `tarifa` es
+   * el precio por persona (doble −10 %) aunque no la haya elegido, para que la web muestre
+   * la opción con su precio; `coste` es lo que suma si la eligió (0 si no).
+   */
+  cama_extra: { disponible: boolean; elegida: boolean; tarifa: number; coste: number; descuento_pct: number };
   base_eur: number;
   season: { kind: "regular" | "high_season" | "easter"; label: string; per_person: number; total: number };
   total_eur: number;
@@ -90,6 +102,7 @@ export async function crearCotizacionWordPress(datos: SolicitudWordPress): Promi
     route: { id: route.id, name: route.name, days: route.days },
     tipo: datos.tipo,
     todosIndividuales: datos.todos_individuales === true,
+    camaExtra: datos.cama_extra === true,
     personas: datos.people,
     startDate: datos.start_date,
   });
@@ -102,11 +115,18 @@ export async function crearCotizacionWordPress(datos: SolicitudWordPress): Promi
   // repetida).
   const desglose: DesgloseWordPress = {
     people: datos.people,
-    rooms: { dobles: t.dobles, en_doble: t.enDoble, individuales: t.individuales },
+    rooms: { dobles: t.dobles, en_doble: t.enDoble, individuales: t.individuales, cama_extra: t.camaExtra },
     tarifa_doble: t.tarifaDoble,
     tarifa_indiv: t.tarifaSingle,
     coste_doble: t.enDoble * t.tarifaDoble,
     coste_indiv: t.individuales * t.tarifaSingle,
+    cama_extra: {
+      disponible: !t.todosIndividuales && admiteCamaExtra(t.personas),
+      elegida: t.camaExtra > 0,
+      tarifa: precioCamaExtra(t.tarifaDoble),
+      coste: t.camaExtra * t.tarifaCamaExtra,
+      descuento_pct: 10,
+    },
     base_eur: t.baseEur,
     season: {
       kind: t.season.type,

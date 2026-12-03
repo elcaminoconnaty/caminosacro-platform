@@ -26,9 +26,11 @@ export function habitacionesDelGrupo(quote: { rooms_json?: unknown; modality?: s
   const aMedida = leerFilasHabitacion(quote.rooms_json);
   if (aMedida.length > 0) return Math.max(1, aMedida.reduce((a, r) => a + r.habitaciones, 0));
 
-  const rooms = (quote.rooms_json ?? null) as { dobles?: number; individuales?: number } | null;
+  const rooms = (quote.rooms_json ?? null) as { dobles?: number; individuales?: number; cama_extra?: number } | null;
   const dobles = Number(rooms?.dobles) || 0;
   const individuales = Number(rooms?.individuales) || 0;
+  // La cama extra no ocupa habitación propia: duerme dentro de una doble.
+  if (dobles > 0 && (Number(rooms?.cama_extra) || 0) > 0) return dobles + individuales;
   if (dobles > 0 && individuales > 0) return dobles + individuales;
 
   // Mismo criterio que el `chosenSlug` del PDF: tipo de alojamiento y UNA sola habitación.

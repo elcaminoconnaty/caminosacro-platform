@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { tarifarRuta } from "@/lib/quotes/tarifar";
+import { admiteCamaExtra, precioCamaExtra } from "@/lib/quotes/precioPorPersona";
 import { INCLUIDO_DEFAULT, NO_INCLUIDO_DEFAULT } from "@/lib/quotePdf";
 import { autorizadoLectura, noAutorizado } from "../auth";
 
@@ -12,10 +13,12 @@ const consultaSchema = z.object({
   personas: z.coerce.number().int().min(1).max(30),
   tipo: z.enum(["pension", "hotel"]),
   individual: z.enum(["0", "1"]).default("0"),
+  // Grupo impar: 1 = la persona que sobra en cama extra (−10 % sobre la doble).
+  cama_extra: z.enum(["0", "1"]).default("0"),
 });
 
 /**
- * GET /api/agente/precio?ruta=&fecha=&personas=&tipo=pension|hotel&individual=0|1
+ * GET /api/agente/precio?ruta=&fecha=&personas=&tipo=pension|hotel&individual=0|1&cama_extra=0|1
  *
  * El precio de una salida SIN crear cotización. Existe para Isabel: cuando un lead
  * pregunta "¿y si vamos 3 en vez de 2?" o "¿y en hotel?", la respuesta tiene que salir
@@ -51,6 +54,7 @@ export async function GET(request: Request) {
     route: { id: route.id, name: route.name, days: route.days },
     tipo: q.tipo,
     todosIndividuales: q.individual === "1",
+    camaExtra: q.cama_extra === "1",
     personas: q.personas,
     startDate: q.fecha,
   });
@@ -66,8 +70,11 @@ export async function GET(request: Request) {
     regreso: t.endDate,
     personas: t.personas,
     modalidad: t.modalityLabel,
-    habitaciones: { dobles: t.dobles, individuales: t.individuales },
-    tarifa_por_persona: { doble: t.tarifaDoble, individual: t.tarifaSingle },
+    habitaciones: { dobles: t.dobles, individuales: t.individuales, cama_extra: t.camaExtra },
+    tarifa_por_persona: { doble: t.tarifaDoble, individual: t.tarifaSingle, cama_extra: precioCamaExtra(t.tarifaDoble) },
+    // Grupo impar: la persona que sobra puede ir en individual (por defecto) o en cama extra
+    // dentro de una doble con 10 % de descuento sobre la doble. Ofrecerlo siempre.
+    cama_extra_disponible: !t.todosIndividuales && admiteCamaExtra(t.personas),
     base_eur: t.baseEur,
     temporada: { tipo: t.season.type, nombre: t.season.label, suplemento_por_persona: t.season.surcharge_per_person_cs, suplemento_total: t.suplementoEur },
     total_eur: t.totalEur,

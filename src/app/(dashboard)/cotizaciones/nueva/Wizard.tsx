@@ -14,9 +14,12 @@ import {
   totalesHabitacion,
   type RoomRow,
 } from "@/lib/quotes/rooms";
+import CamaExtraChoice from "@/components/CamaExtraChoice";
 import {
   etiquetaReparto,
   eurPP,
+  precioCamaExtra,
+  repartoAutomatico,
   notaPrecioPorPersona,
   renglonLibre,
   renglonesDeFilas,
@@ -121,6 +124,8 @@ export default function Wizard({
   // precio por persona para todo el grupo, y su costo Pilgrim, también por persona.
   // Precio a mano en temporada: ¿el suplemento ya viene dentro? (migración 0061)
   const [suppIncluido, setSuppIncluido] = useState(false);
+  // Grupo impar: la persona que sobra en cama extra (−10 % sobre la doble). Por defecto, individual.
+  const [camaExtraElegida, setCamaExtraElegida] = useState(false);
   const [libreCs, setLibreCs] = useState("");
   const [librePilgrim, setLibrePilgrim] = useState("");
 
@@ -144,10 +149,12 @@ export default function Wizard({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clientPhone]);
 
-  // Reparto de habitaciones (misma regla que webQuote.ts): pares en doble, el impar en individual.
+  // Reparto de habitaciones (misma regla que webQuote.ts): pares en doble, el impar en
+  // individual o, si se eligió, en cama extra dentro de una doble.
   const esTipo = modality === "pension" || modality === "hotel";
-  const dobles = esTipo ? Math.floor(people / 2) : 0;
-  const individuales = esTipo ? people % 2 : 0;
+  const reparto = esTipo ? repartoAutomatico(people, false, camaExtraElegida) : { dobles: 0, individuales: 0, camaExtra: 0 };
+  const { dobles, individuales } = reparto;
+  const camaExtra = reparto.camaExtra;
 
   // Reparto a medida: la plata sale de las filas tecleadas, no del catálogo ni del reparto
   // automático. Es el caso de un grupo que va parte en dobles y parte en triples.
@@ -232,9 +239,9 @@ export default function Wizard({
   // Pilgrim. De acá sale TODA la plata del grupo; no hay otro camino.
   const renglones = useMemo(() => {
     if (aMedida) return renglonesDeFilas(roomRows);
-    if (esTipo) return renglonesDelReparto(modality as "pension" | "hotel", dobles, individuales, rates, pilgrimRates);
+    if (esTipo) return renglonesDelReparto(modality as "pension" | "hotel", dobles, individuales, rates, pilgrimRates, camaExtra);
     return renglonLibre(modality || "Alojamiento", people, numOrNull(libreCs) ?? 0, numOrNull(librePilgrim) ?? 0);
-  }, [aMedida, esTipo, roomRows, modality, dobles, individuales, rates, pilgrimRates, people, libreCs, librePilgrim]);
+  }, [aMedida, esTipo, roomRows, modality, dobles, individuales, camaExtra, rates, pilgrimRates, people, libreCs, librePilgrim]);
 
   // La base del grupo y el costo Pilgrim, sin suplemento de temporada ni opcionales. El
   // suplemento se desglosa al guardar (ver onSubmit) y sale como línea aparte en el PDF.
@@ -378,7 +385,7 @@ export default function Wizard({
     if (!customMode && selectedRoute?.id) fd.set("route_id", selectedRoute.id);
     // Etiqueta de modalidad con el reparto real (mismos textos que webQuote.ts).
     if (esTipo) {
-      fd.set("modality", etiquetaReparto(modality as "pension" | "hotel", dobles, individuales));
+      fd.set("modality", etiquetaReparto(modality as "pension" | "hotel", dobles, individuales, camaExtra));
       // Desglose para el PDF y para reabrir el expediente: la tarifa y el costo Pilgrim
       // POR PERSONA de cada habitación, así el total y el desglose siempre cuadran.
       fd.set(
@@ -391,6 +398,14 @@ export default function Wizard({
           tarifa_single: numOrNull(rates[`${modality}_single`] ?? "") ?? 0,
           pilgrim_doble: numOrNull(pilgrimRates[`${modality}_doble`] ?? "") ?? 0,
           pilgrim_single: numOrNull(pilgrimRates[`${modality}_single`] ?? "") ?? 0,
+          // 3ª persona en cama extra: su precio por persona sale de la doble −10 % (venta y Pilgrim).
+          ...(camaExtra > 0
+            ? {
+                cama_extra: camaExtra,
+                tarifa_cama_extra: precioCamaExtra(numOrNull(rates[`${modality}_doble`] ?? "") ?? 0),
+                pilgrim_cama_extra: precioCamaExtra(numOrNull(pilgrimRates[`${modality}_doble`] ?? "") ?? 0),
+              }
+            : {}),
         }),
       );
     } else if (aMedida) {
@@ -650,9 +665,12 @@ export default function Wizard({
               className={`mt-1 w-full px-3 py-2 rounded-md border border-border ${aMedida ? "bg-taupe/40 text-muted" : "bg-white"}`}
             />
           </label>
-          <label className="block md:col-span-2">
+          {/* div y no label: adentro van los radios de la cama extra, y un label no puede
+              contener otros controles. El select se nombra con aria-label. */}
+          <div className="block md:col-span-2">
             <span className="text-xs text-muted">Alojamiento</span>
             <select
+              aria-label="Alojamiento"
               value={modality}
               onChange={(e) => setModality(e.target.value)}
               className="mt-1 w-full px-3 py-2 rounded-md border border-border bg-white"
@@ -665,12 +683,23 @@ export default function Wizard({
               {esTipo
                 ? people === 1
                   ? "1 persona → habitación individual."
-                  : `Reparto automático: ${dobles} hab. ${dobles === 1 ? "doble" : "dobles"}${individuales > 0 ? " + 1 individual" : ""} para ${people} personas.`
+                  : `Reparto automático: ${dobles} hab. ${dobles === 1 ? "doble" : "dobles"}${individuales > 0 ? " + 1 individual" : ""}${camaExtra > 0 ? " + 3ª persona en cama extra" : ""} para ${people} personas.`
                 : aMedida
                   ? `Reparto tecleado abajo: ${roomTotals.habitaciones} hab. para ${roomTotals.personas} ${roomTotals.personas === 1 ? "persona" : "personas"}.`
                   : "Elegí Pensión u Hotel y la plataforma reparte las habitaciones sola (pares en dobles, el impar en individual). Si el grupo va mezclado (dobles + triples, una cuádruple…), elegí \"Habitaciones a medida\" y poné el precio de cada habitación."}
             </span>
-          </label>
+            {esTipo && (
+              <div className="mt-2">
+                <CamaExtraChoice
+                  people={people}
+                  camaExtra={camaExtraElegida}
+                  onChange={setCamaExtraElegida}
+                  precioDoble={numOrNull(rates[`${modality}_doble`] ?? "") ?? 0}
+                  precioIndividual={numOrNull(rates[`${modality}_single`] ?? "") ?? 0}
+                />
+              </div>
+            )}
+          </div>
           <label className="block">
             <span className="text-xs text-muted">Estado inicial</span>
             <select
@@ -707,7 +736,8 @@ export default function Wizard({
                   {dobles > 0 && `${dobles * 2} pers. en doble × ${(catalogBySlug[`${modality}_doble` as ModalitySlug]?.price_cs ?? 0).toFixed(2)}€`}
                   {dobles > 0 && individuales > 0 && " + "}
                   {individuales > 0 && `1 individual × ${(catalogBySlug[`${modality}_single` as ModalitySlug]?.price_cs ?? 0).toFixed(2)}€`}
-                  {" "}· costo Pilgrim {(dobles * 2 * (catalogBySlug[`${modality}_doble` as ModalitySlug]?.price_pilgrim ?? 0) + individuales * (catalogBySlug[`${modality}_single` as ModalitySlug]?.price_pilgrim ?? 0)).toFixed(2)}€
+                  {camaExtra > 0 && ` + 1 cama extra × ${precioCamaExtra(catalogBySlug[`${modality}_doble` as ModalitySlug]?.price_cs ?? 0).toFixed(2)}€ (−10 %)`}
+                  {" "}· costo Pilgrim {(dobles * 2 * (catalogBySlug[`${modality}_doble` as ModalitySlug]?.price_pilgrim ?? 0) + individuales * (catalogBySlug[`${modality}_single` as ModalitySlug]?.price_pilgrim ?? 0) + camaExtra * precioCamaExtra(catalogBySlug[`${modality}_doble` as ModalitySlug]?.price_pilgrim ?? 0)).toFixed(2)}€
                 </div>
               ) : aMedida ? (
                 <div className="text-bosque">
