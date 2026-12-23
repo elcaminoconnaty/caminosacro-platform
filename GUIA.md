@@ -739,7 +739,11 @@ Servicio actual en `asia-southeast1` (Singapur). Edge sirve global desde Virgini
 - **Política de contenido (CSP)**: en `src/proxy.ts`. Si algún día se carga algo de otro dominio, hay que agregarlo ahí.
 - **Bitácora**: `comercial.bitacora` anota quién cambió qué. Se ve al final de cada viaje; no se puede editar.
 - **Contratos firmados**: la base rechaza cualquier cambio a su texto, valores o firma.
-- **Copias de seguridad**: `npm run respaldo` (solo lee; guarda en `~/Respaldos Camino Sacro/`). `-- --probar` solo cuenta.
+- **Copias de seguridad**: cada vez que alguien del equipo entra (tras 30 min sin abrirla), la plataforma pide una copia en
+  `settings.respaldo_pedido` y el Mac de Nico la hace en máximo 2 minutos (launchd `com.caminosacro.respaldo`, log en
+  `~/Library/Logs/caminosacro-respaldo.log`). Si está apagado, la hace al encenderse. Queda en `~/Respaldos Camino Sacro/`:
+  todas las de 7 días y una por día hasta 60. Los datos de verdad son siempre los de Supabase: la copia es de
+  una sola vía y nada la lee. A mano: `npm run respaldo`; `-- --probar` solo cuenta.
 
 ## 9b. Cómo se organizan los archivos en Storage
 

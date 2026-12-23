@@ -4,6 +4,8 @@ import { Topbar } from "@/components/shell/Topbar";
 import { createPublicSchemaClient } from "@/lib/supabase/server";
 import { miembroDelEquipo } from "@/lib/seguridad/equipo";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
+import { pedirRespaldo } from "@/lib/respaldo";
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const user = await miembroDelEquipo();
@@ -13,6 +15,8 @@ export default async function DashboardLayout({ children }: { children: React.Re
     if (!data.user) redirect("/login");
     return <SinAcceso email={data.user.email ?? ""} />;
   }
+
+  after(() => pedirRespaldo(user.id)); // cuando la página ya se envió: no hace esperar a nadie
 
   return (
     <div className="min-h-screen flex bg-crema text-fg">

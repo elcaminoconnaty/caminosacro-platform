@@ -4,21 +4,28 @@
  *
  *   npm run respaldo                 copia todo a ~/Respaldos Camino Sacro/
  *   npm run respaldo -- --probar     solo cuenta filas y archivos; no guarda nada
+ *   npm run respaldo -- --si-pidieron  copia solo si alguien entró desde la última (launchd)
  *
- * Solo LEE de Supabase. Guarda todas las tablas de `comercial` en un archivo por día (conserva
- * 60) y los archivos privados (contratos, pasaportes, recibos…) una sola vez cada uno: lo que
- * se borre allá, acá se queda. La carpeta tiene datos personales y queda legible solo para el
+ * Los datos de verdad son SIEMPRE los de Supabase. Esto es un respaldo de una sola vía: nada en
+ * la plataforma lo lee, y este script nunca escribe de vuelta.
+ *
+ * Solo LEE de Supabase. Guarda todas las tablas de `comercial` en un archivo por copia (cuáles
+ * se conservan: respaldo_retencion.ts) y los archivos privados (contratos, pasaportes…). Lo que
+ * se borre allá, acá se queda; y si un archivo cambia allá, acá queda también la versión vieja. La carpeta tiene datos personales y queda legible solo para el
  * dueño del computador; conviene tener FileVault encendido y no subirla a ninguna nube.
  */
 import { createClient } from "@supabase/supabase-js";
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { execFile } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { gzipSync } from "node:zlib";
+import { copiasQueSobran, nombreDeCopia } from "./respaldo_retencion";
 
 const PROBAR = process.argv.includes("--probar");
 const CARPETA = path.join(homedir(), "Respaldos Camino Sacro");
-const CONSERVAR = 60;
+const SI_PIDIERON = process.argv.includes("--si-pidieron");
+const ULTIMO = path.join(CARPETA, "ultima-copia.json");
 const PAGINA = 1000;
 
 const env = Object.fromEntries(
@@ -42,6 +49,19 @@ async function tablas(): Promise<{ nombre: string; clave: string }[]> {
   }));
 }
 
+/** De a 6 a la vez: rápido sin ahogar el plan gratuito de Supabase. */
+async function enParalelo<T, R>(cosas: T[], hacer: (t: T) => Promise<R>): Promise<R[]> {
+  const salida: R[] = new Array(cosas.length);
+  let sig = 0;
+  await Promise.all(Array.from({ length: 6 }, async () => {
+    while (sig < cosas.length) {
+      const i = sig++;
+      salida[i] = await hacer(cosas[i]);
+    }
+  }));
+  return salida;
+}
+
 async function filas(tabla: string, clave: string): Promise<unknown[]> {
   const todas: unknown[] = [];
   for (let desde = 0; ; desde += PAGINA) {
@@ -52,15 +72,18 @@ async function filas(tabla: string, clave: string): Promise<unknown[]> {
   }
 }
 
-async function listar(bucket: string, dir = ""): Promise<string[]> {
-  const rutas: string[] = [];
+type Remoto = { ruta: string; cambio: number };
+
+async function listar(bucket: string, dir = ""): Promise<Remoto[]> {
+  const rutas: Remoto[] = [];
   for (let offset = 0; ; offset += 100) {
     const { data, error } = await db.storage.from(bucket).list(dir, { limit: 100, offset, sortBy: { column: "name", order: "asc" } });
     if (error) throw new Error(`${bucket}/${dir}: ${error.message}`);
+    const ruta = (n: string) => (dir ? `${dir}/${n}` : n);
+    rutas.push(...(await enParalelo(data.filter((o) => o.id === null), (o) => listar(bucket, ruta(o.name)))).flat());
     for (const o of data) {
-      const ruta = dir ? `${dir}/${o.name}` : o.name;
-      if (o.id === null) rutas.push(...(await listar(bucket, ruta)));
-      else rutas.push(ruta);
+      if (o.id === null) continue;
+      rutas.push({ ruta: ruta(o.name), cambio: Date.parse(o.updated_at ?? "") || 0 });
     }
     if (data.length < 100) return rutas;
   }
@@ -73,10 +96,30 @@ function guardar(destino: string, bytes: Buffer) {
   renameSync(`${destino}.parcial`, destino);
 }
 
+/** La entrada más reciente que todavía no tiene copia; null si no hay nada pendiente. */
+async function pedidoPendiente(): Promise<string | null> {
+  const { data, error } = await db.from("settings").select("value").eq("key", "respaldo_pedido").maybeSingle();
+  if (error) throw new Error(error.message);
+  const pedido = (data?.value as { pedido_at?: string } | null)?.pedido_at ?? null;
+  if (!pedido) return null;
+  const hecho = existsSync(ULTIMO) ? (JSON.parse(readFileSync(ULTIMO, "utf8")) as { pedido_at: string | null }).pedido_at : null;
+  return hecho && hecho >= pedido ? null : pedido;
+}
+
 async function main() {
+  const inicio = new Date();
+  let atiende = inicio.toISOString();
+  if (SI_PIDIERON) {
+    const pedido = await pedidoPendiente();
+    if (!pedido) return;
+    atiende = pedido;
+    console.log(`\n${inicio.toLocaleString("es-CO", { timeZone: "America/Bogota" })} · alguien entró, copio`);
+  }
+
   const copia: Record<string, unknown[]> = {};
   const lista = await tablas();
-  for (const t of lista) copia[t.nombre] = await filas(t.nombre, t.clave);
+  const leidas = await enParalelo(lista, (t) => filas(t.nombre, t.clave));
+  lista.forEach((t, i) => (copia[t.nombre] = leidas[i]));
   const total = Object.values(copia).reduce((n, f) => n + f.length, 0);
   if (!copia.quotes?.length) throw new Error("La copia salió sin cotizaciones: no la guardo encima de nada.");
   console.log(`Base: ${lista.length} tablas, ${total} filas (${copia.quotes.length} cotizaciones)`);
@@ -84,10 +127,8 @@ async function main() {
   if (!PROBAR) {
     mkdirSync(CARPETA, { recursive: true, mode: 0o700 });
     chmodSync(CARPETA, 0o700);
-    const dia = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota" }).format(new Date());
-    guardar(path.join(CARPETA, "base", `${dia}.json.gz`), gzipSync(JSON.stringify(copia)));
-    const viejas = readdirSync(path.join(CARPETA, "base")).filter((n) => /^\d{4}-\d{2}-\d{2}\.json\.gz$/.test(n)).sort().slice(0, -CONSERVAR);
-    for (const n of viejas) unlinkSync(path.join(CARPETA, "base", n));
+    guardar(path.join(CARPETA, "base", nombreDeCopia(inicio)), gzipSync(JSON.stringify(copia)));
+    for (const n of copiasQueSobran(readdirSync(path.join(CARPETA, "base")))) unlinkSync(path.join(CARPETA, "base", n));
   }
 
   const { data: buckets, error } = await db.storage.listBuckets();
@@ -98,22 +139,36 @@ async function main() {
     buckets.filter((b) => b.id.startsWith("comercial-")).map(async (b) => ({ id: b.id, rutas: await listar(b.id) })),
   );
   for (const b of privados) {
-    for (const ruta of b.rutas) {
+    await enParalelo(b.rutas, async ({ ruta, cambio }) => {
       hay++;
       const destino = path.join(CARPETA, "archivos", b.id, ruta);
-      if (!destino.startsWith(path.join(CARPETA, "archivos", b.id) + path.sep)) continue;
-      // Los PDF de cotización se regeneran sobre la misma ruta: esos se refrescan siempre.
-      if (PROBAR || (existsSync(destino) && b.id !== "comercial-quotes")) continue;
+      if (!destino.startsWith(path.join(CARPETA, "archivos", b.id) + path.sep)) return;
+      const local = existsSync(destino) ? statSync(destino).mtimeMs : null;
+      if (PROBAR || (local !== null && cambio <= local)) return;
       const { data, error: e } = await db.storage.from(b.id).download(ruta);
       if (e) throw new Error(`${b.id}/${ruta}: ${e.message}`);
-      guardar(destino, Buffer.from(await data.arrayBuffer()));
+      const bytes = Buffer.from(await data.arrayBuffer());
+      // La versión anterior se aparta en vez de pisarse. Las cotizaciones no: se regeneran a
+      // cada rato y sus datos ya están en la copia de la base.
+      if (local !== null && b.id !== "comercial-quotes") renameSync(destino, `${destino}.hasta-${inicio.toISOString().replace(/[:.]/g, "-")}`);
+      guardar(destino, bytes);
       nuevos++;
-    }
+    });
   }
+  if (!PROBAR) guardar(ULTIMO, Buffer.from(JSON.stringify({ pedido_at: atiende, terminada_at: new Date().toISOString(), filas: total, archivos: hay })));
   console.log(PROBAR ? `Archivos: ${hay}. Era una prueba: no guardé nada.` : `Archivos: ${hay}, copiados ahora ${nuevos}. Todo en ${CARPETA}`);
 }
 
 main().catch((e) => {
   console.error("✗ El respaldo NO se completó:", e instanceof Error ? e.message : e);
+  // Una copia que falla callada es peor que no tenerla: avisa en la pantalla, una vez al día.
+  if (SI_PIDIERON) {
+    const marca = path.join(tmpdir(), "caminosacro-respaldo-aviso");
+    if (!existsSync(marca) || Date.now() - statSync(marca).mtimeMs > 86_400_000) {
+      writeFileSync(marca, "");
+      execFile("osascript", ["-e", 'display notification "La copia de seguridad falló. Se reintenta sola; si se repite, avísale a Claude." with title "Camino Sacro"'], () => process.exit(1));
+      return;
+    }
+  }
   process.exit(1);
 });
