@@ -39,7 +39,7 @@ export function normalizaNit(nit: string): string {
  *
  * `formularioPrecargado` dice si quien llama le mostró al usuario los datos que ya tenía la
  * empresa. Solo entonces una casilla vacía significa «bórralo». Desde el asistente de
- * cotización nueva, que no precarga nada, vacío significa «no lo escribí»: la cotización
+ * cotización nueva, que no precarga nada, vacío significa «no lo escribe»: la cotización
  * del año siguiente para el mismo NIT llegaba con la razón social y el NIT a secas y le
  * borraba a la empresa el representante legal, la dirección y el correo — y después
  * `createCompanyContract` se negaba por «faltan datos» sin que se entendiera por qué.

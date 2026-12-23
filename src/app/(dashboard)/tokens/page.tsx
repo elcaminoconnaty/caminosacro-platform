@@ -1,3 +1,5 @@
+import { todas } from "@/lib/tablero/datos";
+import { ahoraMs, hoyBogota } from "@/lib/fechas";
 import { createPublicSchemaClient } from "@/lib/supabase/server";
 import { mensajeError } from "@/lib/errors";
 import { getTokenPricing, pricingFor, costUsd } from "@/lib/tokens";
@@ -15,26 +17,27 @@ type Row = {
 
 const fmtUSD = (n: number) =>
   new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 }).format(n);
-const fmtCOP = (n: number) =>
-  new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 }).format(n);
 const fmtN = (n: number) => new Intl.NumberFormat("es-CO").format(n);
 
 export default async function TokensPage() {
   const supabase = await createPublicSchemaClient();
   const [{ data, error }, pricing, trmRow] = await Promise.all([
-    supabase
-      .from("token_usage")
-      .select("bot,channel,user_id,input_tokens,output_tokens,created_at")
-      .order("created_at", { ascending: false })
-      .limit(5000),
+    // Todas las filas: un `.limit(5000)` se quedaba en las 1000 que entrega Supabase.
+    todas<Row>((a, b) =>
+      supabase
+        .from("token_usage")
+        .select("bot,channel,user_id,input_tokens,output_tokens,created_at")
+        .order("created_at", { ascending: false })
+        .range(a, b),
+    ).then((data) => ({ data, error: null }), (error: Error) => ({ data: null, error })),
     getTokenPricing(),
     getTRMHoy().catch(() => null),
   ]);
 
-  const rows = (data ?? []) as Row[];
+  const rows = data ?? [];
   const trm = trmRow?.eur_cop ?? null; // EUR→COP; we use approx USD→COP via EUR cross when available
 
-  const now = Date.now();
+  const now = ahoraMs();
   const day = 24 * 60 * 60 * 1000;
   const isLast = (r: Row, days: number) => r.created_at && now - new Date(r.created_at).getTime() < days * day;
 
@@ -74,7 +77,7 @@ export default async function TokensPage() {
   for (const r of rows) {
     if (!r.created_at) continue;
     if (!isLast(r, 30)) continue;
-    const d = r.created_at.slice(0, 10);
+    const d = hoyBogota(new Date(r.created_at));
     const p = pricingFor(pricing, r.bot);
     byDay.set(d, (byDay.get(d) || 0) + costUsd(r.input_tokens || 0, r.output_tokens || 0, p));
   }
@@ -96,9 +99,9 @@ export default async function TokensPage() {
   return (
     <div className="space-y-8">
       <header>
-        <h1 className="font-display text-3xl text-bosque">Tokens & Costo</h1>
+        <h1 className="font-display text-3xl text-bosque">Tokens y costo</h1>
         <p className="text-muted text-sm mt-1">
-          Consumo de tokens y costo USD por bot. Precios configurables en Configuración → Tokens.
+          Consumo de tokens y costo USD por bot. 
           {trm && <> · TRM hoy: COP {Math.round(trm).toLocaleString("es-CO")}/EUR</>}
         </p>
       </header>
@@ -213,7 +216,7 @@ function Card({ label, value, accent }: { label: string; value: string; accent?:
   return (
     <div className="bg-bg-card border border-border rounded-xl px-4 py-3">
       <div className="text-xs text-muted">{label}</div>
-      <div className={`font-display text-2xl mt-1 ${accent ? "text-dorado-oscuro" : "text-bosque"}`}>{value}</div>
+      <div className={`font-display text-2xl mt-1 ${accent ? "text-dorado-texto" : "text-bosque"}`}>{value}</div>
     </div>
   );
 }

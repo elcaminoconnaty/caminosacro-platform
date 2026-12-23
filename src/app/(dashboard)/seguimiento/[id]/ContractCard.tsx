@@ -96,7 +96,7 @@ const STATUS_CHIP: Record<string, { label: string; cls: string }> = {
 function rotuloRecordatorios(c: ContractRow | undefined): string | null {
   if (c?.status !== "enviado" || !c.reminder_count) return null;
   const fecha = c.last_reminder_at
-    ? new Date(c.last_reminder_at).toLocaleDateString("es-CO", { day: "numeric", month: "long" })
+    ? new Date(c.last_reminder_at).toLocaleDateString("es-CO", { day: "numeric", month: "long", timeZone: "America/Bogota" })
     : null;
   const tope = c.reminder_count >= MAX_RECORDATORIOS ? " · conviene llamarlo" : "";
   return `Recordatorio ${c.reminder_count}/${MAX_RECORDATORIOS}${fecha ? ` · ${fecha}` : ""}${tope}`;
@@ -140,11 +140,11 @@ type FilaViajero = {
 /** En qué va la ficha de un viajero: sin enviar, enviada sin responder, o completa. */
 function estadoFicha(t: TravelerRow): { label: string; cls: string; title: string } {
   if (t.ficha_completed_at) {
-    const cuando = new Date(t.ficha_completed_at).toLocaleDateString("es-CO", { day: "numeric", month: "short" });
+    const cuando = new Date(t.ficha_completed_at).toLocaleDateString("es-CO", { day: "numeric", month: "short", timeZone: "America/Bogota" });
     return { label: "Ficha ✓", cls: "bg-bosque text-white", title: `Completó su ficha el ${cuando}` };
   }
   if (t.ficha_sent_at) {
-    const cuando = new Date(t.ficha_sent_at).toLocaleDateString("es-CO", { day: "numeric", month: "short" });
+    const cuando = new Date(t.ficha_sent_at).toLocaleDateString("es-CO", { day: "numeric", month: "short", timeZone: "America/Bogota" });
     return { label: "Ficha enviada", cls: "bg-amber-100 text-amber-800", title: `Se le envió el ${cuando} y no ha respondido` };
   }
   return { label: "Sin ficha", cls: "bg-taupe/60 text-fg", title: "Todavía no se le ha enviado la ficha" };
@@ -204,7 +204,7 @@ function BotonPasaporte({
           </button>
         </>
       ) : (
-        <label className="text-[10px] px-2 py-0.5 rounded uppercase tracking-wider bg-dorado/30 text-dorado-oscuro cursor-pointer hover:bg-dorado/50">
+        <label className="text-[10px] px-2 py-0.5 rounded uppercase tracking-wider bg-dorado/30 text-dorado-texto cursor-pointer hover:bg-dorado/50">
           Subir pasaporte
           <input
             type="file"
@@ -1389,7 +1389,7 @@ export default function ContractCard({
                 {c ? (
                   <span className={`text-[10px] px-2 py-0.5 rounded uppercase tracking-wider ${chip.cls}`}>{chip.label}</span>
                 ) : (
-                  <span className="text-[10px] px-2 py-0.5 rounded uppercase tracking-wider bg-dorado/30 text-dorado-oscuro">
+                  <span className="text-[10px] px-2 py-0.5 rounded uppercase tracking-wider bg-dorado/30 text-dorado-texto">
                     Sin contrato
                   </span>
                 )}

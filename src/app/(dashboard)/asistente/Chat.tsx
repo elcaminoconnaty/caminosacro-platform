@@ -157,7 +157,7 @@ export function Chat({
     <div className="mx-auto max-w-3xl flex flex-col min-h-[calc(100dvh-12rem)] md:min-h-[calc(100dvh-10rem)]">
       <div className="flex items-center justify-between gap-2 mb-4">
         <div className="flex items-center gap-2 min-w-0">
-          <Sparkles className="h-5 w-5 text-dorado-oscuro shrink-0" />
+          <Sparkles className="h-5 w-5 text-dorado-texto shrink-0" />
           <h1 className="font-display text-2xl text-bosque truncate">Asistente</h1>
         </div>
         <div className="flex items-center gap-1">
@@ -196,7 +196,7 @@ export function Chat({
                     className={cn("block px-4 py-3 text-sm hover:bg-taupe/30", c.id === conv.current && "bg-taupe/40")}
                   >
                     <div className="truncate">{c.titulo}</div>
-                    <div className="text-xs text-muted">{new Date(c.fecha).toLocaleString("es-CO", { dateStyle: "medium", timeStyle: "short" })}</div>
+                    <div className="text-xs text-muted">{new Date(c.fecha).toLocaleString("es-CO", { dateStyle: "medium", timeStyle: "short", timeZone: "America/Bogota" })}</div>
                   </Link>
                 </li>
               ))}

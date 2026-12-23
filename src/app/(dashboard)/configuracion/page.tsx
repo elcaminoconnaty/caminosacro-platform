@@ -66,10 +66,6 @@ export default async function ConfiguracionPage() {
       <Plegable ambito="configuracion" seccion="asistencia" titulo="la asistencia en viaje" abiertoInicial={false}>
         <AsistenciaForm current={asistenciaTexts as AsistenciaValue} generado={asistenciaGenerada} />
       </Plegable>
-
-      <div className="bg-bg-card border border-border rounded-xl p-8 text-muted text-sm max-w-xl">
-        Más ajustes (markup, asistentes) — disponibles en próximas fases.
-      </div>
     </div>
   );
 }

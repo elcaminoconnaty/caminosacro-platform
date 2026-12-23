@@ -3,7 +3,7 @@
 // La maqueta es la misma de la página 2 del PDF de cotización: una caja crema con la
 // cifra en verde y otra verde sólida con la cifra en blanco y el € en oro.
 
-import { PALETA, BLANCO, TIPO, ESCALA, MEDIDAS, u } from "../marca";
+import { PALETA, TIPO, ESCALA, MEDIDAS, u } from "../marca";
 import type { Formato } from "../formatos";
 import type { Slide, DefinicionPlantilla } from "../tipos";
 import { Cabecera, Pie, Eyebrow } from "./_lockups";

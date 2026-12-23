@@ -160,7 +160,7 @@ export default function ItineraryCard({
       {!editing ? (
         base.length === 0 ? (
           <p className="mt-4 text-sm text-muted">
-            Esta ruta no tiene etapas cargadas en el catálogo. Podés escribirle el itinerario a esta cotización con
+            Esta ruta no tiene etapas cargadas en el catálogo. Puedes escribirle el itinerario a esta cotización con
             «Personalizar».
           </p>
         ) : (
@@ -258,12 +258,12 @@ export default function ItineraryCard({
               <span className="tabular-nums">{resumen.km}</span> km
             </div>
             {nuevoFin && nuevoFin !== endDate && (
-              <div className="text-dorado-oscuro">
+              <div className="text-dorado-texto">
                 Al guardar, la fecha de fin pasa de {endDate ?? "—"} a {nuevoFin}.
               </div>
             )}
             <div className="text-muted">
-              El precio no se mueve solo: una etapa a medida no tiene tarifa en el catálogo, así que ajustalo a mano en
+              El precio no se mueve solo: una etapa a medida no tiene tarifa en el catálogo, así que ajústalo a mano en
               «Datos de la cotización». Las noches del «Incluye» y los km del encabezado sí salen de acá.
             </div>
           </div>

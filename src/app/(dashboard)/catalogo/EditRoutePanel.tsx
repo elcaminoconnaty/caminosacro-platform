@@ -1,11 +1,10 @@
 "use client";
 
+import { eur } from "@/lib/format";
 import { useState, useTransition } from "react";
 import { Save, X, Trash2 } from "lucide-react";
 import { getRouteForEdit, updateRoute, deleteRoute, type NewRoutePrice } from "./actions";
 
-const eur = (n: number) =>
-  new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR", maximumFractionDigits: 0 }).format(n);
 
 const MODALITIES = [
   { slug: "pension_doble", label: "Pensión doble" },
@@ -151,7 +150,7 @@ export default function EditRoutePanel({
       <label className="text-xs text-muted block max-w-md">
         Ruta
         <select value={routeId} onChange={(e) => onSelectRoute(e.target.value)} className={inputCls}>
-          <option value="">— Elegí una ruta —</option>
+          <option value="">— Elige una ruta —</option>
           {routes.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
         </select>
       </label>
@@ -216,7 +215,7 @@ export default function EditRoutePanel({
           </div>
 
           <div>
-            <p className="text-xs text-muted mb-2">Precios por modalidad — vaciá una fila para quitar ese precio.</p>
+            <p className="text-xs text-muted mb-2">Precios por modalidad — vacía una fila para quitar ese precio.</p>
             <div className="bg-white border border-border rounded-lg overflow-hidden">
               <table className="w-full text-sm">
                 <thead className="bg-taupe/30 text-muted text-xs uppercase tracking-wider">

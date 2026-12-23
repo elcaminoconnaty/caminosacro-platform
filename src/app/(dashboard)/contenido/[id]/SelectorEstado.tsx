@@ -64,7 +64,7 @@ export default function SelectorEstado({
           </button>
         ))}
       </div>
-      {aviso && <span className="text-[11px] text-dorado-oscuro">{aviso}</span>}
+      {aviso && <span className="text-[11px] text-dorado-texto">{aviso}</span>}
     </div>
   );
 }

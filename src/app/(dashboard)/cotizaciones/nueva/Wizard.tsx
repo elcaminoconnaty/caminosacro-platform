@@ -28,6 +28,8 @@ import {
 } from "@/lib/quotes/precioPorPersona";
 import { detectSeason, notaSuplementoManual, type SeasonSupplements } from "@/lib/seasons";
 import SuplementoIncluidoCheck from "@/components/SuplementoIncluidoCheck";
+import { leerNumeroDeCampo } from "@/lib/numeros";
+import { sumarDias, validezPorDefecto } from "@/lib/fechas";
 import { DEFAULT_STATUS, STATUS_LABELS } from "@/lib/quoteStatus";
 import { MODALITY_SLUGS, quoteYear, ratesForYear, type ModalitySlug } from "@/lib/pricing/year";
 
@@ -36,12 +38,7 @@ const SIN_FAMILIA = "Otras rutas";
 // Valor especial del select de Camino: crear una ruta personalizada en el mismo formulario.
 const RUTA_CUSTOM = "__custom__";
 
-function numOrNull(s: string): number | null {
-  const t = s.trim();
-  if (t === "") return null;
-  const n = Number(t);
-  return Number.isFinite(n) ? n : null;
-}
+const numOrNull = leerNumeroDeCampo;
 
 type PricingRow = {
   route_id: string;
@@ -69,8 +66,6 @@ const TIPOS = [
 // las usan.
 const EXTRA_MODALITIES = [MODALIDAD_A_MEDIDA, "Doble + Triple", "Personalizada"];
 
-const todayPlus = (days: number) =>
-  new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
 
 export default function Wizard({
   routes,
@@ -103,7 +98,7 @@ export default function Wizard({
   const [people, setPeople] = useState(1);
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
-  const [validUntil, setValidUntil] = useState(todayPlus(30));
+  const [validUntil, setValidUntil] = useState(validezPorDefecto);
   const [notes, setNotes] = useState("");
 
 
@@ -129,24 +124,23 @@ export default function Wizard({
   const [libreCs, setLibreCs] = useState("");
   const [librePilgrim, setLibrePilgrim] = useState("");
 
-  // Buscar cliente por teléfono (debounce 500ms)
+  // Buscar cliente por teléfono (debounce 500ms). El nombre y el correo solo se rellenan si
+  // siguen vacíos cuando llega la respuesta: lo que alguien esté tecleando manda.
   useEffect(() => {
     const phone = clientPhone.trim();
-    if (phone.length < 4) {
-      setFoundClient(null);
-      return;
-    }
+    if (phone.length < 4) return;
+    let vigente = true;
     const t = setTimeout(async () => {
       setFoundClient("loading");
-      const c = await findClientByPhone(phone);
+      const c = await findClientByPhone(phone).catch(() => null);
+      if (!vigente) return;
       setFoundClient(c);
       if (c) {
-        if (!clientName) setClientName(c.full_name);
-        if (!clientEmail && c.email) setClientEmail(c.email);
+        setClientName((antes) => antes || c.full_name);
+        if (c.email) setClientEmail((antes) => antes || c.email!);
       }
     }, 500);
-    return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    return () => { vigente = false; clearTimeout(t); };
   }, [clientPhone]);
 
   // Reparto de habitaciones (misma regla que webQuote.ts): pares en doble, el impar en
@@ -218,19 +212,24 @@ export default function Wizard({
   // Auto-fill desde el catálogo del año, mientras autoLink siga activo. Precarga los DOS
   // tipos: el elegido para cobrar, el otro para la tarjeta comparativa del PDF. El costo
   // Pilgrim por persona se precarga igual: es la otra columna del mismo catálogo.
-  useEffect(() => {
-    if (!autoLink || !esTipo) return;
-    const cs: Record<string, string> = {};
-    const pilgrim: Record<string, string> = {};
-    for (const slug of MODALITY_SLUGS) {
-      const r = catalogBySlug[slug];
-      if (!r) continue;
-      cs[slug] = r.price_cs.toFixed(2);
-      if (r.price_pilgrim > 0) pilgrim[slug] = r.price_pilgrim.toFixed(2);
+  // (Se ajusta al dibujar, no en un efecto: así nunca se ve un instante con el precio viejo.)
+  const [catalogoAplicado, setCatalogoAplicado] = useState<typeof catalogBySlug | null>(null);
+  const precargar = autoLink && esTipo ? catalogBySlug : null;
+  if (precargar !== catalogoAplicado) {
+    setCatalogoAplicado(precargar);
+    if (precargar) {
+      const cs: Record<string, string> = {};
+      const pilgrim: Record<string, string> = {};
+      for (const slug of MODALITY_SLUGS) {
+        const r = precargar[slug];
+        if (!r) continue;
+        cs[slug] = r.price_cs.toFixed(2);
+        if (r.price_pilgrim > 0) pilgrim[slug] = r.price_pilgrim.toFixed(2);
+      }
+      setRates(cs);
+      setPilgrimRates(pilgrim);
     }
-    setRates(cs);
-    setPilgrimRates(pilgrim);
-  }, [catalogBySlug, autoLink, esTipo]);
+  }
 
   // Alojamiento de texto libre.
   const libre = !esTipo && !aMedida;
@@ -281,10 +280,7 @@ export default function Wizard({
   // A medida, las PERSONAS también se derivan del reparto. Si se dejaran sueltas, la base
   // saldría de las habitaciones y el suplemento de temporada (que es por persona) del campo
   // del grupo: dos cifras del mismo grupo que no cuadran entre sí.
-  useEffect(() => {
-    if (!aMedida) return;
-    if (roomTotals.personas > 0) setPeople(roomTotals.personas);
-  }, [aMedida, roomTotals.personas]);
+  if (aMedida && roomTotals.personas > 0 && people !== roomTotals.personas) setPeople(roomTotals.personas);
 
   // Editar una tarifa a mano corta el auto-fill: si no, el efecto la pisaría enseguida.
   function setRate(slug: string, value: string) {
@@ -320,30 +316,18 @@ export default function Wizard({
   );
 
   // Si cambia family y la ruta actual no pertenece, limpio
-  useEffect(() => {
-    if (!family) return;
-    if (routeName && !familyRoutes.some((r) => r.name === routeName)) {
-      setRouteName("");
-    }
-  }, [family, familyRoutes, routeName]);
+  if (family && routeName && !familyRoutes.some((r) => r.name === routeName)) setRouteName("");
 
   // Si seleccioné ruta y no había family, lo seteo
-  useEffect(() => {
-    if (selectedRoute?.family && !family) setFamily(selectedRoute.family);
-  }, [selectedRoute, family]);
+  if (selectedRoute?.family && !family) setFamily(selectedRoute.family);
 
   // Días efectivos: de la ruta del catálogo, o los tecleados en la ruta personalizada.
   const effectiveDays = customMode ? numOrNull(custom.days) : selectedRoute?.days ?? null;
 
   // Auto-calcular fecha fin = inicio + (días de la ruta - 1)
   const [endAuto, setEndAuto] = useState(true);
-  useEffect(() => {
-    if (!endAuto) return;
-    if (!startDate || !effectiveDays) return;
-    const start = new Date(startDate + "T00:00:00");
-    const end = new Date(start.getTime() + (effectiveDays - 1) * 24 * 60 * 60 * 1000);
-    setEndDate(end.toISOString().slice(0, 10));
-  }, [startDate, effectiveDays, endAuto]);
+  const finCalculado = endAuto && startDate && effectiveDays && effectiveDays > 0 ? sumarDias(startDate, Math.round(effectiveDays) - 1) : null;
+  if (finCalculado && finCalculado !== endDate) setEndDate(finCalculado);
 
   // Suplemento total (grupo) y final con suplemento incluido para preview de utilidad.
   // Si el precio a mano ya trae el suplemento, no se suma otra vez.
@@ -364,8 +348,8 @@ export default function Wizard({
     if (!chosenComplete) {
       setError(
         faltaPrecio.length > 0
-          ? `Ponele tu precio por persona en: ${faltaPrecio.join(", ")}. Sin eso la cotización queda en cero.`
-          : "Agregá al menos una habitación al reparto.",
+          ? `Ponle tu precio por persona en: ${faltaPrecio.join(", ")}. Sin eso la cotización queda en cero.`
+          : "Agrega al menos una habitación al reparto.",
       );
       return;
     }
@@ -487,7 +471,7 @@ export default function Wizard({
         // En caso éxito, el server hace redirect — no llegamos acá
       } catch (e) {
         if (e && typeof e === "object" && "digest" in e && String(e.digest).startsWith("NEXT_REDIRECT")) throw e;
-        setError("No se pudo guardar la cotización. Revisá la conexión y volvé a intentarlo.");
+        setError("No se pudo guardar la cotización. Revisa la conexión y vuelve a intentarlo.");
       }
     });
   }
@@ -610,7 +594,7 @@ export default function Wizard({
               onChange={(e) => setFamily(e.target.value)}
               className="mt-1 w-full px-3 py-2 rounded-md border border-border bg-white"
             >
-              <option value="">— Elegí un Camino —</option>
+              <option value="">— Elige un Camino —</option>
               {families.map((f) => <option key={f} value={f}>{f}</option>)}
               <option value={RUTA_CUSTOM}>+ Ruta personalizada (crear nueva)</option>
             </select>
@@ -618,7 +602,7 @@ export default function Wizard({
           {customMode ? (
             <div className="block md:col-span-2 self-end">
               <span className="text-[11px] text-bosque inline-block pb-2.5">
-                Ruta nueva: completá nombre, días, etapas y tarifas abajo. Se guarda en el catálogo junto con la cotización.
+                Ruta nueva: completa nombre, días, etapas y tarifas abajo. Se guarda en el catálogo junto con la cotización.
               </span>
             </div>
           ) : (
@@ -631,7 +615,7 @@ export default function Wizard({
                 disabled={!family}
                 className="mt-1 w-full px-3 py-2 rounded-md border border-border bg-white disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                <option value="">{family ? "— Elegí desde dónde —" : "Primero elegí un Camino"}</option>
+                <option value="">{family ? "— Elige desde dónde —" : "Primero elige un Camino"}</option>
                 {familyRoutes.map((r) => (
                   <option key={r.id} value={r.name}>
                     {r.name}{r.days ? ` · ${r.days} días` : ""}{r.km ? ` · ${r.km} km` : ""}
@@ -686,7 +670,7 @@ export default function Wizard({
                   : `Reparto automático: ${dobles} hab. ${dobles === 1 ? "doble" : "dobles"}${individuales > 0 ? " + 1 individual" : ""}${camaExtra > 0 ? " + 3ª persona en cama extra" : ""} para ${people} personas.`
                 : aMedida
                   ? `Reparto tecleado abajo: ${roomTotals.habitaciones} hab. para ${roomTotals.personas} ${roomTotals.personas === 1 ? "persona" : "personas"}.`
-                  : "Elegí Pensión u Hotel y la plataforma reparte las habitaciones sola (pares en dobles, el impar en individual). Si el grupo va mezclado (dobles + triples, una cuádruple…), elegí \"Habitaciones a medida\" y poné el precio de cada habitación."}
+                  : "Elige Pensión u Hotel y la plataforma reparte las habitaciones sola (pares en dobles, el impar en individual). Si el grupo va mezclado (dobles + triples, una cuádruple…), elige \"Habitaciones a medida\" y pon el precio de cada habitación."}
             </span>
             {esTipo && (
               <div className="mt-2">
@@ -745,15 +729,15 @@ export default function Wizard({
                 </div>
               ) : routeName && modality && !yearHasRates ? (
                 <div className="text-amber-700 font-medium">
-                  ⚠ No hay tarifas {tarifaYear} cargadas para esta ruta — ingresá los precios a mano.
+                  ⚠ No hay tarifas {tarifaYear} cargadas para esta ruta — ingresa los precios a mano.
                 </div>
               ) : routeName && modality ? (
                 <div className="text-amber-700 italic">Sin precio {tarifaYear} en catálogo para este reparto de habitaciones</div>
               ) : (
-                <div className="text-muted">Elegí ruta y alojamiento para ver el catálogo</div>
+                <div className="text-muted">Elige ruta y alojamiento para ver el catálogo</div>
               )}
               {season.type !== "regular" && (
-                <div className="text-dorado-oscuro font-medium">
+                <div className="text-dorado-texto font-medium">
                   ⚡ {season.label}: +{season.surcharge_per_person_cs}€/persona (costo Pilgrim +{season.surcharge_per_person_pilgrim}€/persona){suppDentro ? " — ya incluido en tu precio" : ""}
                 </div>
               )}
@@ -773,8 +757,8 @@ export default function Wizard({
             <div className="space-y-2">
               <div className="text-xs text-muted">
                 <strong className="text-fg">Todos los precios son por persona</strong>, sin suplemento. La base del
-                grupo se calcula sola: personas de cada habitación × precio. Dejá en blanco el
-                alojamiento que no querés ofrecer en el PDF.
+                grupo se calcula sola: personas de cada habitación × precio. Deja en blanco el
+                alojamiento que no quieres ofrecer en el PDF.
               </div>
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                 {rateSlots.map((slot) => {
@@ -834,7 +818,7 @@ export default function Wizard({
             <div className="space-y-2">
               <div className="text-xs text-muted">
                 <strong className="text-fg">Precio por persona</strong> para las {people} {people === 1 ? "persona" : "personas"} del grupo, sin
-                suplemento. La base se calcula sola. Si cada habitación tiene un precio distinto, elegí
+                suplemento. La base se calcula sola. Si cada habitación tiene un precio distinto, elige
                 &quot;Habitaciones a medida&quot;.
               </div>
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
@@ -907,7 +891,7 @@ export default function Wizard({
               catálogo: quien abra el expediente después sabe que la cifra es por persona. */}
           {notaPrecio && (
             <div className="rounded-md border border-dorado-oscuro/40 bg-dorado-oscuro/10 px-3 py-2 text-xs">
-              <div className="font-medium text-dorado-oscuro mb-0.5">Nota interna que queda en la cotización (no sale en el PDF)</div>
+              <div className="font-medium text-dorado-texto mb-0.5">Nota interna que queda en la cotización (no sale en el PDF)</div>
               <div className="text-fg">{notaPrecio}</div>
             </div>
           )}

@@ -1,5 +1,7 @@
 "use client";
 
+import { eur } from "@/lib/format";
+import { hoyBogota, sumarDias } from "@/lib/fechas";
 import { useMemo, useState, useTransition } from "react";
 import { detectSeason, type SeasonSupplements } from "@/lib/seasons";
 import { crearCotizacionPublica, type ResultadoCotizacion } from "./actions";
@@ -37,8 +39,7 @@ function tarifasDe(route: PublicRoute | null, year: number): { prices: Record<st
 /** ¿La ruta tiene tarifas cargadas en algún año? (para separar "con precio" de "a medida") */
 const tienePrecio = (r: PublicRoute) => Object.values(r.pricesByYear).some((m) => Object.keys(m).length > 0);
 
-const hoyMas = (dias: number) => new Date(Date.now() + dias * 86400000).toISOString().slice(0, 10);
-const eur = (n: number) => `${n.toLocaleString("es-CO", { maximumFractionDigits: 0 })}€`;
+const hoyMas = (dias: number) => sumarDias(hoyBogota(), dias);
 
 export default function PublicQuoter({
   routes,
@@ -139,7 +140,7 @@ export default function PublicQuoter({
     return (
       <main className="min-h-screen bg-crema px-4 py-16">
         <div className="mx-auto max-w-xl rounded-2xl border border-border bg-white p-8 text-center shadow-sm">
-          <p className="text-xs uppercase tracking-[0.18em] text-dorado-oscuro">Cotización {exito.code}</p>
+          <p className="text-xs uppercase tracking-[0.18em] text-dorado-texto">Cotización {exito.code}</p>
           <h1 className="font-display mt-3 text-3xl text-bosque">Tu Camino ya está cotizado</h1>
           <p className="mt-3 text-muted">
             {exito.emailEnviado ? (
@@ -380,7 +381,7 @@ export default function PublicQuoter({
                 </p>
               )}
               {tarifas.isFallback && (
-                <p className="mt-2 text-[11px] text-dorado-oscuro">
+                <p className="mt-2 text-[11px] text-dorado-texto">
                   {fallbackPriceNote(tarifas.year, salidaYear)}
                 </p>
               )}
@@ -492,7 +493,7 @@ function RutaAMedida({
       onClick={onClose}
     >
       <div className="w-full max-w-md rounded-2xl bg-white p-7 text-center" onClick={(e) => e.stopPropagation()}>
-        <p className="text-xs uppercase tracking-[0.18em] text-dorado-oscuro">Ruta a medida</p>
+        <p className="text-xs uppercase tracking-[0.18em] text-dorado-texto">Ruta a medida</p>
         <h3 className="font-display mt-2 text-2xl text-bosque">{ruta.name}</h3>
         <p className="mt-3 text-sm text-muted">
           Esta ruta la armamos una por una, según tus fechas y tu grupo. Escríbele a Nico y te

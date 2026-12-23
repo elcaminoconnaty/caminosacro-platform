@@ -151,7 +151,7 @@ export default function CustomRoutePanel({
                 </tr>
               ))}
               {value.stages.length === 0 && (
-                <tr><td colSpan={6} className="px-3 py-6 text-center text-muted text-xs">Sin etapas. Agregá filas (opcional).</td></tr>
+                <tr><td colSpan={6} className="px-3 py-6 text-center text-muted text-xs">Sin etapas. Agrega filas (opcional).</td></tr>
               )}
             </tbody>
           </table>

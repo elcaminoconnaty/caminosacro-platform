@@ -17,11 +17,12 @@ export default function LoginForm() {
     const supabase = createPublicClient();
     const { error } = await supabase.auth.signInWithPassword({ email, password });
     if (error) {
-      setError(mensajeError(error, "No se pudo iniciar sesión. Intentá de nuevo."));
+      setError(mensajeError(error, "No se pudo iniciar sesión. Inténtalo de nuevo."));
       setLoading(false);
       return;
     }
     // Recarga completa para que el servidor tome la sesión y aplique el layout autenticado.
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
     window.location.assign("/");
   }
 

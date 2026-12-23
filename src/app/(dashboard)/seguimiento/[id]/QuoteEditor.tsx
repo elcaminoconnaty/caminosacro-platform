@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState, useTransition, useEffect } from "react";
+import { useMemo, useState, useTransition } from "react";
 import { updateQuote } from "./actions";
 import { detectSeason, notaSuplementoManual, type SeasonSupplements } from "@/lib/seasons";
 import { leerNumeroDeCampo } from "@/lib/numeros";
@@ -461,12 +461,12 @@ function Editor({
   // Lo que determina la tarifa del catálogo. Mientras no cambie, no hay nada que
   // recalcular: el precio guardado manda.
   const firmaTarifa = `${routeName}|${modality}|${people}|${tarifaYear}`;
-  const firmaAplicada = useRef(firmaTarifa);
+  const [firmaAplicada, setFirmaAplicada] = useState(firmaTarifa);
 
   // Auto-fill cuando cambian ruta/modalidad/personas/año y autoLink está activo.
   //
   // La comparación contra `firmaAplicada` es el arreglo de un hallazgo con dinero real
-  // detrás (§2.4): antes este efecto también corría AL MONTAR, así que abrir un expediente
+  // detrás (§2.4): antes esto también corría AL MONTAR, así que abrir un expediente
   // —sin tocar nada— devolvía la base al precio de catálogo y pisaba la cifra tecleada a
   // mano. Pasó en dos cotizaciones ya enviadas al cliente: CS-2026-077 (585 € tecleados
   // contra 625 de catálogo) y CS-2026-060 (800 contra 790). Tecleado a mano no es un
@@ -475,24 +475,20 @@ function Editor({
   // Se guarda la firma en vez de "saltar el primer render" porque eso último se rompe con
   // el doble montaje de StrictMode en desarrollo, y porque así el ida y vuelta funciona:
   // cambiar 2 → 3 → 2 personas vuelve a tarifar en los dos saltos.
-  useEffect(() => {
-    if (firmaTarifa === firmaAplicada.current) return;
-    firmaAplicada.current = firmaTarifa;
-    if (!autoLink) return;
-    if (!catalogoCubre) return; // sin catálogo, lo tecleado se queda (o se teclea)
-    const { cs, pilgrim } = ratesFromCatalog();
-    setRates(cs);
-    setPilgrimRates(pilgrim);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [firmaTarifa, autoLink, catalogoCubre]);
+  if (firmaTarifa !== firmaAplicada) {
+    setFirmaAplicada(firmaTarifa);
+    // Sin catálogo, lo tecleado se queda (o se teclea).
+    if (autoLink && catalogoCubre) {
+      const { cs, pilgrim } = ratesFromCatalog();
+      setRates(cs);
+      setPilgrimRates(pilgrim);
+    }
+  }
 
   // Reparto a medida: las personas salen de las habitaciones. Igual que en el asistente,
   // si las personas quedaran sueltas el suplemento de temporada (por persona) contaría un
   // grupo distinto al de la base.
-  useEffect(() => {
-    if (!aMedida) return;
-    if (roomTotals.personas > 0) setPeople(roomTotals.personas);
-  }, [aMedida, roomTotals.personas]);
+  if (aMedida && roomTotals.personas > 0 && people !== roomTotals.personas) setPeople(roomTotals.personas);
 
   // Editar un precio a mano corta el auto-fill: si no, el efecto lo pisaría enseguida.
   function setRate(slug: string, value: string) {
@@ -695,7 +691,7 @@ function Editor({
             cotizado, igual que la nota "precio por persona" de las cotizaciones de Pilgrim. */}
         {quote.manual_price_note && (
           <div className="mt-4 rounded-md border border-dorado-oscuro/40 bg-dorado-oscuro/10 px-3 py-2 text-xs">
-            <div className="font-medium text-dorado-oscuro mb-0.5">Precio puesto a mano · por persona</div>
+            <div className="font-medium text-dorado-texto mb-0.5">Precio puesto a mano · por persona</div>
             <div className="text-fg">{quote.manual_price_note}</div>
           </div>
         )}
@@ -794,7 +790,7 @@ function Editor({
             onChange={(e) => setFamily(e.target.value)}
             className="mt-1 w-full px-3 py-2 rounded-md border border-border bg-white"
           >
-            <option value="">— Elegí un Camino —</option>
+            <option value="">— Elige un Camino —</option>
             {families.map((f) => <option key={f} value={f}>{f}</option>)}
             <option value={RUTA_LIBRE}>Ruta fuera del catálogo (texto libre)</option>
           </select>
@@ -808,7 +804,7 @@ function Editor({
               onChange={(e) => { setRouteName(e.target.value); setRouteId(null); }}
               className="mt-1 w-full px-3 py-2 rounded-md border border-border bg-white"
             />
-            <span className="text-[11px] text-dorado-oscuro mt-0.5 inline-block">
+            <span className="text-[11px] text-dorado-texto mt-0.5 inline-block">
               Escrita a mano: el PDF sale sin etapas ni tarjetas de precio, y no hay tarifas del catálogo.
             </span>
           </label>
@@ -821,7 +817,7 @@ function Editor({
               disabled={!family}
               className="mt-1 w-full px-3 py-2 rounded-md border border-border bg-white disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              <option value="">{family ? "— Elegí desde dónde —" : "Primero elegí un Camino"}</option>
+              <option value="">{family ? "— Elige desde dónde —" : "Primero elige un Camino"}</option>
               {rutasDelCamino.map((r) => {
                 // La ruta de ahora sale marcada cuando es de otro Camino: así se ve que el
                 // desplegable todavía muestra la que hay y que no cambió nada por filtrar.
@@ -908,7 +904,7 @@ function Editor({
               ? `Reparto: ${dobles > 0 ? `${dobles} hab. ${dobles === 1 ? "doble" : "dobles"}` : ""}${dobles > 0 && individuales > 0 ? " + " : ""}${individuales > 0 ? `${individuales} individual${individuales === 1 ? "" : "es"}` : ""}${camaExtra > 0 ? " + 3ª persona en cama extra" : ""} para ${people} ${people === 1 ? "persona" : "personas"}. Se guarda como «${etiquetaReparto(tipoElegido, dobles, individuales, camaExtra)}».`
               : aMedida
                 ? `Reparto tecleado abajo: ${roomTotals.habitaciones} hab. para ${roomTotals.personas} ${roomTotals.personas === 1 ? "persona" : "personas"}.`
-                : "Alojamiento de texto libre: un precio por persona para todo el grupo. Si cada habitación tiene su precio, elegí \"Habitaciones a medida\"."}
+                : "Alojamiento de texto libre: un precio por persona para todo el grupo. Si cada habitación tiene su precio, elige \"Habitaciones a medida\"."}
           </span>
           {esTipo && !todosIndividuales && (
             <div className="mt-2">
@@ -951,16 +947,16 @@ function Editor({
                 ) : libre ? (
                   <div className="text-muted italic">Alojamiento libre — sin precio en catálogo</div>
                 ) : !routeName || !modality ? (
-                  <div className="text-muted">Elegí ruta y alojamiento para ver el catálogo</div>
+                  <div className="text-muted">Elige ruta y alojamiento para ver el catálogo</div>
                 ) : !yearHasRates ? (
                   <div className="text-amber-700 font-medium">
-                    ⚠ No hay tarifas {tarifaYear} cargadas para esta ruta — ingresá los precios por persona a mano.
+                    ⚠ No hay tarifas {tarifaYear} cargadas para esta ruta — ingresa los precios por persona a mano.
                   </div>
                 ) : (
                   <div className="text-amber-700">Sin precio {tarifaYear} en catálogo para este reparto de habitaciones</div>
                 )}
                 {season.type !== "regular" && (
-                  <div className="text-dorado-oscuro font-medium">
+                  <div className="text-dorado-texto font-medium">
                     ⚡ {season.label}: +{season.surcharge_per_person_cs}€/persona (costo Pilgrim +{season.surcharge_per_person_pilgrim}€/persona){suppDentro ? " — ya incluido en tu precio" : ""}
                   </div>
                 )}
@@ -987,8 +983,8 @@ function Editor({
             <div className="space-y-2">
               <div className="text-xs text-muted">
                 <strong className="text-fg">Todos los precios son por persona</strong>, sin suplemento. La base del
-                grupo se calcula sola: personas de cada habitación × precio. Dejá en blanco el
-                alojamiento que no querés ofrecer en el PDF.
+                grupo se calcula sola: personas de cada habitación × precio. Deja en blanco el
+                alojamiento que no quieres ofrecer en el PDF.
               </div>
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                 {rateSlots.map((slot) => {
@@ -1087,14 +1083,14 @@ function Editor({
               <div className="text-xs text-muted">Base grupo € (sin suplemento ni opcionales) · calculado</div>
               <div className="text-bosque font-medium text-base tabular-nums">{eurPP(baseEur)}</div>
               {season.type !== "regular" && !suppDentro && (
-                <div className="text-[10px] text-dorado-oscuro">+ {eurPP(seasonSuppCs)} suplemento → total cliente {eurPP(baseEur + seasonSuppCs)}</div>
+                <div className="text-[10px] text-dorado-texto">+ {eurPP(seasonSuppCs)} suplemento → total cliente {eurPP(baseEur + seasonSuppCs)}</div>
               )}
             </div>
             <div>
               <div className="text-xs text-muted">Costo Pilgrim grupo € · calculado</div>
               <div className="text-fg font-medium text-base tabular-nums">{eurPP(costBaseEur)}</div>
               {season.type !== "regular" && !suppDentro && costBaseEur > 0 && (
-                <div className="text-[10px] text-dorado-oscuro">+ {eurPP(seasonSuppPilgrim)} suplemento → {eurPP(costBaseEur + seasonSuppPilgrim)}</div>
+                <div className="text-[10px] text-dorado-texto">+ {eurPP(seasonSuppPilgrim)} suplemento → {eurPP(costBaseEur + seasonSuppPilgrim)}</div>
               )}
             </div>
             <div>
@@ -1123,7 +1119,7 @@ function Editor({
           {/* La nota interna que se guarda cuando el precio no salió del catálogo. */}
           {notaPrecio && (
             <div className="rounded-md border border-dorado-oscuro/40 bg-dorado-oscuro/10 px-3 py-2 text-xs">
-              <div className="font-medium text-dorado-oscuro mb-0.5">Nota interna que queda en la cotización (no sale en el PDF)</div>
+              <div className="font-medium text-dorado-texto mb-0.5">Nota interna que queda en la cotización (no sale en el PDF)</div>
               <div className="text-fg">{notaPrecio}</div>
             </div>
           )}

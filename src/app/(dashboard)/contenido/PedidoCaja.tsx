@@ -140,7 +140,7 @@ export default function PedidoCaja({ workerEncendido }: { workerEncendido: boole
         </p>
       )}
 
-      {aviso && <p className="text-[11px] text-dorado-oscuro leading-snug">{aviso}</p>}
+      {aviso && <p className="text-[11px] text-dorado-texto leading-snug">{aviso}</p>}
     </div>
   );
 }

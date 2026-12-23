@@ -345,7 +345,7 @@ export type NewStageInput = {
 // Crea/reemplaza el itinerario completo de una ruta (patrón delete + insert en lote).
 export async function createItinerary(routeId: string, stages: NewStageInput[]) {
   const supabase = await createCommercialClient();
-  if (!routeId) return { error: "Elegí una ruta." };
+  if (!routeId) return { error: "Elige una ruta." };
 
   const { error: delErr } = await supabase.from("route_stages").delete().eq("route_id", routeId);
   if (delErr) return { error: mensajeError(delErr) };

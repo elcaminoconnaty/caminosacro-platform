@@ -1,5 +1,6 @@
 "use client";
 
+import { eur } from "@/lib/format";
 import { useState, useTransition } from "react";
 import { FIANZA_POR_BICI_EUR, type BikeWithPrice } from "@/lib/bikes/catalog";
 import { crearCotizacionConBici, toggleQuoteBike, updateBikeQuantity } from "./bikeActions";
@@ -15,8 +16,6 @@ export type BikeLine = {
   cost_unit: number;
 };
 
-const eur = (n: number) =>
-  new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR", maximumFractionDigits: 0 }).format(n);
 
 export default function BikesCard({
   quoteId,
@@ -94,12 +93,12 @@ export default function BikesCard({
           <h2 className="font-display text-lg text-bosque">Alquiler de bicicleta</h2>
           <p className="text-xs text-muted mt-0.5">
             La primera cotización sale con la flota entera como opción para que el peregrino compare.
-            Cuando elija, marcá acá su bici y creá la cotización nueva: ahí sí entra al total.
+            Cuando elija, marca acá su bici y crea la cotización nueva: ahí sí entra al total.
           </p>
           {sinTarifa.length > 0 && (
             <p className="text-xs text-amber-700 font-medium mt-1">
               ⚠ {sinTarifa.length} {sinTarifa.length === 1 ? "modelo no tiene" : "modelos no tienen"} tarifa {quoteYear} para
-              esta ruta. Cargala en{" "}
+              esta ruta. Cárgala en{" "}
               <a href={`/catalogo?year=${quoteYear}`} className="underline">el catálogo {quoteYear}</a>.
             </p>
           )}
@@ -166,7 +165,7 @@ export default function BikesCard({
                   <div className="flex items-baseline gap-2 flex-wrap">
                     <span className="text-[11px] uppercase tracking-wider text-muted">{b.category_label}</span>
                     {b.electric && (
-                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-dorado/30 text-dorado-oscuro uppercase tracking-wide">
+                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-dorado/30 text-dorado-texto uppercase tracking-wide">
                         Eléctrica
                       </span>
                     )}
@@ -181,7 +180,7 @@ export default function BikesCard({
                   {!disponible && (
                     <div className="text-xs text-amber-700 font-medium mt-1">
                       Sin tarifa {quoteYear} para esta ruta —{" "}
-                      <a href={`/catalogo?year=${quoteYear}`} className="underline">cargala en el catálogo</a>.
+                      <a href={`/catalogo?year=${quoteYear}`} className="underline">cárgala en el catálogo</a>.
                     </div>
                   )}
                 </div>
@@ -273,7 +272,7 @@ export default function BikesCard({
         ) : (
           <div className="flex items-center justify-between gap-3 flex-wrap">
             <p className="text-xs text-muted max-w-md">
-              Ya eligió su bici? Creá la cotización nueva: nace enlazada a esta y con la bicicleta dentro del resumen
+              Ya eligió su bici? Crea la cotización nueva: nace enlazada a esta y con la bicicleta dentro del resumen
               de inversión.
             </p>
             <button
@@ -281,7 +280,7 @@ export default function BikesCard({
               onClick={() => setConfirmando(true)}
               disabled={pending || selected.length === 0}
               className="px-4 py-2 rounded-lg bg-bosque text-white text-sm font-medium hover:bg-bosque-medio disabled:opacity-40 disabled:cursor-not-allowed"
-              title={selected.length === 0 ? "Marcá primero la bicicleta que eligió el peregrino" : undefined}
+              title={selected.length === 0 ? "Marca primero la bicicleta que eligió el peregrino" : undefined}
             >
               Crear cotización con la bici elegida
             </button>

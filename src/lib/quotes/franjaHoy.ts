@@ -17,8 +17,9 @@
  * en zona Bogotá y baja como prop, para que el render del servidor y el del navegador digan
  * lo mismo (si cada uno mirara su propio reloj, la hidratación no cuadraría).
  */
+import { sumarDias } from "@/lib/fechas";
 
-export const FOCOS = ["vencidas", "vencen", "saldo", "firma"] as const;
+export const FOCOS = ["vencidas", "vencen", "saldo", "firma", "cerrar"] as const;
 export type Foco = (typeof FOCOS)[number];
 
 /** Días que miran hacia adelante los dos cubos de «se acerca». */
@@ -31,18 +32,16 @@ export type FilaClasificable = {
   status: string | null;
   valid_until: string | null;
   start_date: string | null;
+  /** Fin del viaje; con él se sabe cuáles ya terminaron. */
+  end_date?: string | null;
   saldo: number;
   cobrado: number;
   /** Contratos de la cotización que todavía no tienen firma. */
   sin_firmar: number;
 };
 
-/** Suma días a un `YYYY-MM-DD` sin salir de esa representación. */
-function masDias(iso: string, dias: number): string {
-  const [a, m, d] = iso.split("-").map(Number);
-  // Date.UTC evita que el huso local corra el día; solo se usa para hacer la aritmética.
-  return new Date(Date.UTC(a, m - 1, d + dias)).toISOString().slice(0, 10);
-}
+/** Un céntimo de redondeo no es una deuda. */
+const CENTIMO = 0.011;
 
 /**
  * Una venta que de verdad está en marcha, para no dar la alarma por un presupuesto muerto.
@@ -52,6 +51,8 @@ function masDias(iso: string, dias: number): string {
  * «enviada». Si alguna vez el estado se mueve solo al cobrar, esta función sigue valiendo.
  */
 function esVentaViva(f: FilaClasificable): boolean {
+  // Una cancelada puede tener plata adentro (falta devolverla), pero ya no hay viaje que cobrar.
+  if (f.status === "cancelada") return false;
   if (f.cobrado > 0) return true;
   return f.status === "aceptada" || f.status === "pago_parcial" || f.status === "pago_completo";
 }
@@ -71,7 +72,7 @@ export function enFoco(f: FilaClasificable, foco: Foco, hoy: string): boolean {
         f.status === "enviada" &&
         !!f.valid_until &&
         f.valid_until >= hoy &&
-        f.valid_until <= masDias(hoy, DIAS_VENCE_PRONTO)
+        f.valid_until <= sumarDias(hoy, DIAS_VENCE_PRONTO)
       );
 
     // Viaja pronto y todavía debe. El orden de magnitud importa: cobrar después de la
@@ -79,10 +80,10 @@ export function enFoco(f: FilaClasificable, foco: Foco, hoy: string): boolean {
     case "saldo":
       return (
         esVentaViva(f) &&
-        f.saldo > 0 &&
+        f.saldo > CENTIMO &&
         !!f.start_date &&
         f.start_date >= hoy &&
-        f.start_date <= masDias(hoy, DIAS_SALIDA_CON_SALDO)
+        f.start_date <= sumarDias(hoy, DIAS_SALIDA_CON_SALDO)
       );
 
     // Sale pronto y alguien no ha firmado. Es el caso que abrió la síntesis —un viaje
@@ -90,11 +91,17 @@ export function enFoco(f: FilaClasificable, foco: Foco, hoy: string): boolean {
     // porque el listado no consultaba los contratos en absoluto.
     case "firma":
       return (
+        f.status !== "cancelada" &&
         f.sin_firmar > 0 &&
         !!f.start_date &&
         f.start_date >= hoy &&
-        f.start_date <= masDias(hoy, DIAS_SALIDA_SIN_FIRMA)
+        f.start_date <= sumarDias(hoy, DIAS_SALIDA_SIN_FIRMA)
       );
+
+    // Ya caminaron y nadie lo marcó «Completada». No sale en la franja (no urge): lo enlaza
+    // Inicio con /seguimiento?foco=cerrar.
+    case "cerrar":
+      return esVentaViva(f) && f.status !== "completada" && f.status !== "cancelada" && !!f.end_date && f.end_date < hoy;
   }
 }
 

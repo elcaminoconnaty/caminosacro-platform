@@ -7,7 +7,7 @@ export default function IsabelPage() {
       </header>
 
       <div className="bg-bg-card border border-border rounded-xl p-8 text-center space-y-3">
-        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-dorado/30 text-dorado-oscuro text-xs font-medium">
+        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-dorado/30 text-dorado-texto text-xs font-medium">
           Próximamente
         </div>
         <h2 className="font-display text-xl text-bosque">Isabel se conectará pronto</h2>

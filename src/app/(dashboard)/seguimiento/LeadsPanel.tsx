@@ -121,12 +121,12 @@ export default function LeadsPanel({
   return (
     <section className="bg-bg-card border border-border rounded-xl overflow-hidden">
       <header className="flex flex-wrap items-center gap-3 px-4 py-3 border-b border-border">
-        <Inbox size={16} className={pendientes.length ? "text-dorado-oscuro" : "text-muted"} />
+        <Inbox size={16} className={pendientes.length ? "text-dorado-texto" : "text-muted"} />
         <div className="flex-1 min-w-[220px]">
           <h2 className="font-display text-lg text-bosque">
             Leads sin precio
             {pendientes.length > 0 && (
-              <span className="ml-2 text-xs align-middle px-2 py-0.5 rounded-full bg-dorado-oscuro/15 text-dorado-oscuro font-semibold">
+              <span className="ml-2 text-xs align-middle px-2 py-0.5 rounded-full bg-dorado-oscuro/15 text-dorado-texto font-semibold">
                 {pendientes.length} pendiente{pendientes.length === 1 ? "" : "s"}
               </span>
             )}
@@ -182,7 +182,7 @@ export default function LeadsPanel({
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-medium text-fg">{l.full_name}</span>
                     <span
-                      className="text-[10px] px-1.5 py-0.5 rounded bg-dorado-oscuro/15 text-dorado-oscuro font-semibold uppercase tracking-wide"
+                      className="text-[10px] px-1.5 py-0.5 rounded bg-dorado-oscuro/15 text-dorado-texto font-semibold uppercase tracking-wide"
                       title={MOTIVO_EXPLICACION[l.motivo] ?? ""}
                     >
                       {motivoLabel(l.motivo)}

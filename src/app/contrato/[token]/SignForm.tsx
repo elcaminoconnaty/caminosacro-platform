@@ -346,7 +346,7 @@ export default function SignForm({
     // No se le dice "contrato firmado": todavía no lo está (revisión legal, sep-2026).
     return (
       <div className="px-6 py-12 text-center">
-        <p className="text-xs uppercase tracking-[0.18em] text-dorado-oscuro">Tu firma quedó registrada</p>
+        <p className="text-xs uppercase tracking-[0.18em] text-dorado-texto">Tu firma quedó registrada</p>
         <p className="font-display text-3xl text-bosque mt-2">Falta {done.faltan.length === 1 ? "una firma" : `${done.faltan.length} firmas`}</p>
         <p className="text-sm text-muted mt-3 max-w-md mx-auto">
           El contrato se celebra cuando firmen todos. Todavía falta {done.faltan.join(" y ")}. Apenas firme, les
@@ -359,7 +359,7 @@ export default function SignForm({
   if (done?.ok) {
     return (
       <div className="px-6 py-12 text-center">
-        <p className="text-xs uppercase tracking-[0.18em] text-dorado-oscuro">¡Listo!</p>
+        <p className="text-xs uppercase tracking-[0.18em] text-dorado-texto">¡Listo!</p>
         <p className="font-display text-3xl text-bosque mt-2">Contrato firmado</p>
         <p className="text-sm text-muted mt-3 max-w-md mx-auto">
           {done.emailEnviado
@@ -369,7 +369,7 @@ export default function SignForm({
           Nuestro equipo continúa ahora con la gestión de tus reservas. ¡Buen Camino, peregrino! 🥾
         </p>
         <div className="mt-6 max-w-md mx-auto text-left bg-crema border border-border rounded-md px-4 py-3">
-          <p className="text-[11px] uppercase tracking-[0.18em] text-dorado-oscuro">Huella SHA-256 del documento</p>
+          <p className="text-[11px] uppercase tracking-[0.18em] text-dorado-texto">Huella SHA-256 del documento</p>
           <code className="block mt-1 text-[11px] break-all text-fg">{done.huella}</code>
           <a href={done.urlVerificacion} target="_blank" rel="noreferrer" className="block mt-2 text-xs underline text-bosque">
             Comprobar la autenticidad del documento
@@ -395,7 +395,7 @@ export default function SignForm({
       className="px-6 py-6 space-y-5"
     >
       <div>
-        <p className="text-xs uppercase tracking-[0.18em] text-dorado-oscuro">Último paso</p>
+        <p className="text-xs uppercase tracking-[0.18em] text-dorado-texto">Último paso</p>
         <h2 className="font-display text-xl text-bosque mt-1">
           {empresa ? "Firma del representante legal" : "Firma del contrato"}
         </h2>
@@ -413,7 +413,7 @@ export default function SignForm({
             <span className="text-muted">
               {empresa ? docType || "Documento del representante legal" : "Número de pasaporte"}
               {!empresa && docType !== "Pasaporte" && (
-                <span className="text-dorado-oscuro"> · nos falta este dato</span>
+                <span className="text-dorado-texto"> · nos falta este dato</span>
               )}
             </span>
             <input
@@ -476,7 +476,7 @@ export default function SignForm({
               faltantes.accept_solidaridad ? "border-red-300 bg-red-50" : "border-dorado bg-crema"
             }`}
           >
-            <p className="text-xs uppercase tracking-[0.18em] text-dorado-oscuro">Antes de firmar: un solo contrato para todos</p>
+            <p className="text-xs uppercase tracking-[0.18em] text-dorado-texto">Antes de firmar: un solo contrato para todos</p>
             <p className="mt-2 text-fg">
               Este contrato lo firmas tú y lo firma {conjunto.otros.join(" y ")}. El valor es el del plan completo,{" "}
               <strong>{conjunto.total}</strong>. Tu parte es <strong>{conjunto.cuota}</strong>, pero respondes{" "}
@@ -511,7 +511,7 @@ export default function SignForm({
       {/* Paso 2/3: el código al correo. Es lo que confirma que quien firma controla el
           correo del contrato — el "nivel de seguridad" del Informe de Firmas. */}
       <div className="bg-crema border border-border rounded-md px-4 py-4 space-y-3">
-        <p className="text-xs uppercase tracking-[0.18em] text-dorado-oscuro">Confirmación por correo</p>
+        <p className="text-xs uppercase tracking-[0.18em] text-dorado-texto">Confirmación por correo</p>
         {!codigoPedido ? (
           <p className="text-sm text-fg">
             Para firmar te enviaremos un código de seis dígitos a{" "}

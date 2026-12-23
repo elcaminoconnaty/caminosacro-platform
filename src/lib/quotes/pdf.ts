@@ -3,7 +3,6 @@ import "server-only";
 import { createCommercialClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { mensajeError } from "@/lib/errors";
-import { getTRMHoy } from "@/lib/trm";
 import { detectSeason, DEFAULT_SEASON_SUPPLEMENTS, highSeasonMonths, mesesRotulo, mesesTexto, type SeasonSupplements } from "@/lib/seasons";
 import { rutaCotizacion, sinBucket } from "@/lib/storage/paths";
 import { optionalPricesForYear, quoteYear } from "@/lib/pricing/year";
@@ -45,7 +44,7 @@ export async function renderAndStoreQuotePdf(
   // filtraba `.eq("type","optional")`, así que una bici contratada existía en la BD, sumaba
   // al total... y no aparecía por ningún lado en el PDF. Se separan por `type` más abajo:
   // el resumen las pinta distinto y `itineraryExtras` solo mira las opcionales.
-  const [{ data: quote }, { data: optionalsRaw }, { data: quoteLines }, { data: seasonSetting }, trmRow] = await Promise.all([
+  const [{ data: quote, error: eQuote }, { data: optionalsRaw, error: eOpc }, { data: quoteLines, error: eLineas }, { data: seasonSetting, error: eTemp }] = await Promise.all([
     supabase.from("quotes").select("*").eq("id", quoteId).maybeSingle(),
     supabase
       .from("optional_services")
@@ -58,8 +57,11 @@ export async function renderAndStoreQuotePdf(
       .eq("quote_id", quoteId)
       .in("type", ["optional", "bike"]),
     supabase.from("settings").select("value").eq("key", "season_supplements").maybeSingle(),
-    getTRMHoy(supabase).catch(() => null),
   ]);
+  // Un PDF al que le faltan los opcionales no se nota hasta que el cliente reclama: o están
+  // todos los datos, o no hay PDF.
+  const fallo = eQuote || eOpc || eLineas || eTemp;
+  if (fallo) return { error: `No se pudieron leer los datos de la cotización: ${fallo.message}` };
   if (!quote) return { error: "Cotización no encontrada" };
 
   // Lo pactado distinto con este cliente (migración 0042). Ausente = el texto y el
@@ -92,8 +94,6 @@ export async function renderAndStoreQuotePdf(
   const peopleCountForSeason = Math.max(1, Number(quote.people) || 1);
   const storedSuppPerPerson = (Number(quote.season_supplement_eur) || 0) / peopleCountForSeason;
   let effectiveSuppPerPerson = storedSuppPerPerson;
-  let effectiveSeasonKind: "regular" | "high_season" | "easter" =
-    (quote.season_kind === "high_season" || quote.season_kind === "easter") ? quote.season_kind : "regular";
   // Precio puesto a mano con el suplemento ya adentro (migración 0061): no se detecta por
   // fecha, o las tarjetas lo sumarían dos veces.
   const suppIncluido = quote.season_supplement_included === true;
@@ -101,11 +101,8 @@ export async function renderAndStoreQuotePdf(
     const detected = detectSeason(quote.start_date, quote.end_date, seasonConfig);
     if (detected.type !== "regular") {
       effectiveSuppPerPerson = detected.surcharge_per_person_cs;
-      // No mutamos season_kind guardado — solo lo usamos para que el resumen también muestre la línea si aplica.
-      effectiveSeasonKind = detected.type;
     }
   }
-  const effectiveSeasonTotal = effectiveSuppPerPerson * peopleCountForSeason;
 
   // Cargar metadata de la ruta y etapas
   let route: { days: number | null; nights: number | null; origin: string | null; destination: string | null; km: number | null; difficulty: string | null; modality: string | null } | null = null;
@@ -117,11 +114,12 @@ export async function renderAndStoreQuotePdf(
   let routeId: string | null = null;
 
   if (quote.route_name) {
-    const { data: r } = await supabase
+    const { data: r, error: eRuta } = await supabase
       .from("routes")
       .select("id,days,nights,origin,destination,km,difficulty,modality")
       .eq("name", quote.route_name)
       .maybeSingle();
+    if (eRuta) return { error: `No se pudo leer la ruta: ${eRuta.message}` };
     if (r) {
       routeId = r.id;
       route = {
@@ -133,23 +131,25 @@ export async function renderAndStoreQuotePdf(
         difficulty: r.difficulty,
         modality: r.modality,
       };
-      const { data: st } = await supabase
+      const { data: st, error: eEtapas } = await supabase
         .from("route_stages")
         .select("day,from_place,to_place,km,accommodation")
         .eq("route_id", r.id)
         .order("day");
+      if (eEtapas) return { error: `No se pudo leer el itinerario: ${eEtapas.message}` };
       stages = ((st || []) as Array<{ day: number; from_place: string | null; to_place: string | null; km: number | string | null; accommodation: string | null }>).map((x) => ({
         ...x,
         km: x.km != null ? Number(x.km) : null,
       }));
       // Tarifas del año de salida (migración 0017): una salida 2027 no se compara contra
       // precios 2026. Sin tarifas del año no hay tarjeta comparativa, que es lo correcto.
-      const { data: prc } = await supabase
+      const { data: prc, error: ePrecios } = await supabase
         .from("pricing")
         .select("modality,price_cs")
         .eq("route_id", r.id)
         .eq("season", "regular")
         .eq("year", quoteYear(quote.start_date));
+      if (ePrecios) return { error: `No se pudieron leer las tarifas: ${ePrecios.message}` };
       routePricing = ((prc || []) as Array<{ modality: string; price_cs: number | string | null }>)
         .map((p) => ({ modality: p.modality, price_cs: Number(p.price_cs) || 0 }))
         .filter((p) => p.price_cs > 0);
@@ -511,7 +511,6 @@ export async function renderAndStoreQuotePdf(
     route,
     stages,
     optionals,
-    trm: trmRow,
     coverImage,
     seasonNote,
     priceNote: (quote.price_note as string | null) ?? null,

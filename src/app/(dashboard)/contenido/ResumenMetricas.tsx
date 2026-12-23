@@ -60,7 +60,7 @@ export default async function ResumenMetricas() {
             const peso = pesoDeLasMetricas(n);
             if (peso === "alto") return null;
             return (
-              <p className="px-5 py-2.5 text-[11px] text-dorado-oscuro border-t border-border leading-snug">
+              <p className="px-5 py-2.5 text-[11px] text-dorado-texto border-t border-border leading-snug">
                 {peso === "bajo"
                   ? `Con ${n} posts medidos todavía es poca data: las ideas se apoyan sobre todo en el catálogo y en lo que se está cotizando. A partir de unos 20 posts las métricas empiezan a pesar.`
                   : `Con ${n} posts medidos ya se ven tendencias, pero aún no son firmes. Pasados los 40, las métricas pasan a ser la señal principal.`}

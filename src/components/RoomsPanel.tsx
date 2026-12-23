@@ -1,5 +1,6 @@
 "use client";
 
+import { eur } from "@/lib/format";
 import { Plus, Trash2 } from "lucide-react";
 import {
   MAX_ROOM_ROWS,
@@ -27,8 +28,6 @@ import {
 const inputCls =
   "w-full px-2 py-1.5 rounded border border-border bg-white text-sm focus:outline-none focus:ring-1 focus:ring-bosque/40 focus:border-bosque";
 
-const eur = (n: number) =>
-  new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR", maximumFractionDigits: 2 }).format(n);
 
 export default function RoomsPanel({
   rows,
@@ -152,7 +151,7 @@ export default function RoomsPanel({
             {rows.length === 0 && (
               <tr>
                 <td colSpan={8} className="px-2 py-6 text-center text-xs text-muted">
-                  Sin habitaciones. Agregá la primera fila.
+                  Sin habitaciones. Agrega la primera fila.
                 </td>
               </tr>
             )}
@@ -192,7 +191,7 @@ export default function RoomsPanel({
       {!cuadra && rows.length > 0 && (
         <p className="text-xs text-amber-700">
           ⚠ El reparto suma {totales.personas} {totales.personas === 1 ? "persona" : "personas"} y el grupo son {people}.
-          Ajustá las habitaciones o el número de personas: el total se calcula con el reparto, no con el
+          Ajusta las habitaciones o el número de personas: el total se calcula con el reparto, no con el
           número del grupo.
         </p>
       )}

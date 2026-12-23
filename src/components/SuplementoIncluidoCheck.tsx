@@ -26,7 +26,7 @@ export default function SuplementoIncluidoCheck({
         onChange={(e) => onChange(e.target.checked)}
       />
       <span>
-        <span className="font-medium text-dorado-oscuro">
+        <span className="font-medium text-dorado-texto">
           El precio que puse ya incluye el suplemento de {season.label.toLowerCase()}
         </span>
         <span className="block text-muted">

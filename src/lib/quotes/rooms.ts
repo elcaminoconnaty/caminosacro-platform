@@ -87,7 +87,7 @@ export function personasDeFila(row: Pick<RoomRow, "hab" | "habitaciones">): numb
 /**
  * Lee `rooms_json.filas` de la base sin confiar en nada: es jsonb, lo escribieron dos
  * pantallas distintas y una cotización vieja no lo tiene. Devuelve `[]` cuando no hay
- * reparto a medida, que es la señal de "seguí con el comportamiento de siempre".
+ * reparto a medida, que es la señal de "sigue con el comportamiento de siempre".
  */
 export function leerFilasHabitacion(roomsJson: unknown): RoomRow[] {
   const filas = (roomsJson as { filas?: unknown } | null)?.filas;

@@ -119,7 +119,7 @@ export default function BikesTable({
   if (routes.length === 0) {
     return (
       <div className="bg-bg-card border border-border rounded-xl px-4 py-10 text-center text-sm text-muted">
-        No hay rutas en bici cargadas. Creá una ruta con modalidad <span className="font-mono text-xs">bici</span> y
+        No hay rutas en bici cargadas. Crea una ruta con modalidad <span className="font-mono text-xs">bici</span> y
         acá aparece una columna por ruta para teclear la tarifa de alquiler de cada modelo.
       </div>
     );

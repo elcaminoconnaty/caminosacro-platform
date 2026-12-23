@@ -6,7 +6,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint",
+    "lint": "eslint --cache --cache-location node_modules/.cache/eslint/ src scripts tests",
     "puente": "tsx scripts/worker_contenido.ts",
     "puente:instalar": "bash scripts/instalar_puente.sh",
     "test": "tsx --tsconfig scripts/tsconfig.json --test tests/*.test.ts",

@@ -202,7 +202,7 @@ function Galeria({ hotelId, fotos }: { hotelId: string; fotos: HotelFoto[] }) {
 
       {fotos.length === 0 ? (
         <p className="text-xs text-muted">
-          Sin fotos. El documento de viaje muestra hasta tres por noche: podés elegir las tres
+          Sin fotos. El documento de viaje muestra hasta tres por noche: puedes elegir las tres
           de una vez.
         </p>
       ) : (

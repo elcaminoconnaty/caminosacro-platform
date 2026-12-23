@@ -136,7 +136,7 @@ export default function IdeasPanel({
       )}
 
       {aviso && (
-        <p className="px-5 py-3 text-[11px] text-dorado-oscuro border-b border-border leading-snug">{aviso}</p>
+        <p className="px-5 py-3 text-[11px] text-dorado-texto border-b border-border leading-snug">{aviso}</p>
       )}
 
       {ideas.length === 0 ? (
@@ -156,7 +156,7 @@ export default function IdeasPanel({
                       <span className="px-1.5 py-0.5 rounded bg-taupe text-muted">{idea.pilar}</span>
                     )}
                     {idea.fuente === "manual" ? (
-                      <span className="px-1.5 py-0.5 rounded bg-dorado/25 text-dorado-oscuro">tuyo</span>
+                      <span className="px-1.5 py-0.5 rounded bg-dorado/25 text-dorado-texto">tuyo</span>
                     ) : (
                       idea.fuente_dato && (
                         <span className="px-1.5 py-0.5 rounded bg-bosque/10 text-bosque-medio">

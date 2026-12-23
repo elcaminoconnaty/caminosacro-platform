@@ -13,7 +13,7 @@ export default function Aviso({
   return (
     <main className="min-h-screen bg-crema flex items-center justify-center px-4">
       <div className="bg-white border border-border rounded-2xl px-8 py-10 max-w-md text-center shadow-sm">
-        <p className="text-xs uppercase tracking-[0.18em] text-dorado-oscuro">Camino Sacro</p>
+        <p className="text-xs uppercase tracking-[0.18em] text-dorado-texto">Camino Sacro</p>
         <p className="font-display text-3xl text-bosque mt-3">{titulo}</p>
         <p className="text-sm text-muted mt-3">{detalle}</p>
         <div className="mt-6 flex flex-wrap justify-center gap-3">

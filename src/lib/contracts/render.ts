@@ -2,6 +2,7 @@
 // cotización, render del PDF (con o sin firma) y hash de integridad.
 import { textoRoomsJson } from "@/lib/quotes/precioPorPersona";
 import { hoyBogota } from "@/lib/fechas";
+import { montoEs } from "@/lib/format";
 import "server-only";
 import { createHash, randomBytes } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -120,7 +121,7 @@ export async function buildDefaultVariables(
     num_personas: String(quote.people || 1),
     modalidad: String(quote.modality || ""),
     habitaciones,
-    valor_total_eur: fmtEntero(total),
+    valor_total_eur: montoEs(total),
     valor_total_cop: totalCop != null ? fmtEntero(totalCop) : "—",
     trm: trm > 0 ? fmtEntero(trm) : "—",
     moneda: "EUR",

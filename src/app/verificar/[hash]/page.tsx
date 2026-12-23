@@ -59,7 +59,7 @@ export default async function PaginaVerificar({ params }: { params: Promise<{ ha
         <div className="bg-white border border-border rounded-2xl shadow-sm px-6 py-6">
           {c ? (
             <>
-              <p className="text-xs uppercase tracking-[0.18em] text-dorado-oscuro">Documento auténtico</p>
+              <p className="text-xs uppercase tracking-[0.18em] text-dorado-texto">Documento auténtico</p>
               <h2 className="font-display text-2xl text-bosque mt-1">Esta huella corresponde a un contrato firmado</h2>
               <p className="text-sm text-muted mt-3">
                 El documento fue firmado electrónicamente en la plataforma de Camino Sacro conforme a la Ley 527 de
@@ -90,13 +90,13 @@ export default async function PaginaVerificar({ params }: { params: Promise<{ ha
               </dl>
 
               <div className="mt-6">
-                <p className="text-[11px] uppercase tracking-[0.18em] text-dorado-oscuro">Huella SHA-256 del documento firmado</p>
+                <p className="text-[11px] uppercase tracking-[0.18em] text-dorado-texto">Huella SHA-256 del documento firmado</p>
                 <code className="block mt-1 text-xs break-all text-fg">{huellaLegible(hash)}</code>
               </div>
             </>
           ) : (
             <>
-              <p className="text-xs uppercase tracking-[0.18em] text-dorado-oscuro">Sin coincidencia</p>
+              <p className="text-xs uppercase tracking-[0.18em] text-dorado-texto">Sin coincidencia</p>
               <h2 className="font-display text-2xl text-bosque mt-1">No encontramos ese documento</h2>
               <p className="text-sm text-muted mt-3">
                 {valido

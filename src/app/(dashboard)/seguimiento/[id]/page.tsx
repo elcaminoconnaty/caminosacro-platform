@@ -37,7 +37,7 @@ import type { ContractRow, TravelerRow } from "./contractActions";
 import type { FirmanteFila } from "./ContractCard";
 import { buildDefaultVariables, getFirmantes } from "@/lib/contracts/render";
 import { armarCorreoPilgrim, getPilgrimSettings } from "@/lib/quotes/pilgrimEmail";
-import { habitacionesDeCotizacion, mensajeWhatsAppCotizacion, nombrePila } from "@/lib/quotes/mensajeWhatsApp";
+import { habitacionesDeCotizacion, mensajeWhatsAppCotizacion } from "@/lib/quotes/mensajeWhatsApp";
 import { getTravelDocTexts } from "@/lib/travelDocs/texts";
 import { getMensajes } from "@/lib/mensajes/settings";
 import { asegurarShareCode, urlCorta } from "@/lib/quotes/shareLink";
@@ -73,8 +73,7 @@ function buildTemplateVars(
 ): Record<string, string | number | null | undefined> {
   const trm = trmRow?.eur_cop || 0;
   const totalCop = trm > 0 ? Math.round(total * trm) : null;
-  const fmtEur = (n: number) =>
-    new Intl.NumberFormat("es-ES", { maximumFractionDigits: 0 }).format(n) + " €";
+  const fmtEur = eur;
   const fmtCop = (n: number) =>
     new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 }).format(n);
   const fechaLarga = (d: unknown) =>
@@ -317,7 +316,6 @@ export default async function QuoteDetail({ params }: { params: Promise<{ id: st
   const { data: company } = await companyP;
 
   // Contrato conjunto (0054): sus firmantes, uno por viajero, cada uno con su enlace.
-  const conjunto = conjuntoTemprano;
   const { data: signerRows } = await signersP;
 
   // Si aún no hay contratos, precargamos las variables desde la cotización para
@@ -584,13 +582,13 @@ export default async function QuoteDetail({ params }: { params: Promise<{ id: st
             <h1 className="font-display text-3xl text-bosque">
               {quote.code}
               {(quote.source === "wordpress" || quote.source === "web") && (
-                <span className="ml-2 align-middle text-[11px] px-2 py-0.5 rounded bg-dorado-oscuro/15 text-dorado-oscuro font-sans font-semibold uppercase tracking-wide">Web</span>
+                <span className="ml-2 align-middle text-[11px] px-2 py-0.5 rounded bg-dorado-oscuro/15 text-dorado-texto font-sans font-semibold uppercase tracking-wide">Web</span>
               )}
               {quote.source === "baymax" && (
                 <span className="ml-2 align-middle text-[11px] px-2 py-0.5 rounded bg-bosque-medio/15 text-bosque-medio font-sans font-semibold uppercase tracking-wide">BayMax</span>
               )}
               {quote.source === "isabel" && (
-                <span className="ml-2 align-middle text-[11px] px-2 py-0.5 rounded bg-dorado-oscuro/15 text-dorado-oscuro font-sans font-semibold uppercase tracking-wide">Isabel</span>
+                <span className="ml-2 align-middle text-[11px] px-2 py-0.5 rounded bg-dorado-oscuro/15 text-dorado-texto font-sans font-semibold uppercase tracking-wide">Isabel</span>
               )}
             </h1>
             <p className="text-muted text-sm mt-1">
@@ -853,7 +851,7 @@ export default async function QuoteDetail({ params }: { params: Promise<{ id: st
 function Paso({ n, hecho, children }: { n: number; hecho: boolean; children: ReactNode }) {
   return (
     <div>
-      <div className={`flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider mb-1.5 pl-1 ${hecho ? "text-bosque-medio" : "text-dorado-oscuro"}`}>
+      <div className={`flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider mb-1.5 pl-1 ${hecho ? "text-bosque-medio" : "text-dorado-texto"}`}>
         {hecho ? (
           <span aria-hidden className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-bosque-medio text-white text-[10px] leading-none">✓</span>
         ) : (
@@ -868,7 +866,7 @@ function Paso({ n, hecho, children }: { n: number; hecho: boolean; children: Rea
 }
 
 function Card({ label, value, accent, muted, warn }: { label: string; value: string; accent?: boolean; muted?: boolean; warn?: boolean }) {
-  const color = warn ? "text-amber-700" : accent ? "text-dorado-oscuro" : muted ? "text-muted" : "text-bosque";
+  const color = warn ? "text-amber-700" : accent ? "text-dorado-texto" : muted ? "text-muted" : "text-bosque";
   return (
     <div className="bg-bg-card border border-border rounded-xl px-4 py-3">
       <div className="text-xs text-muted">{label}</div>

@@ -1,3 +1,4 @@
+import { ahoraMs } from "@/lib/fechas";
 import { createPublicSchemaClient } from "@/lib/supabase/server";
 import { mensajeError } from "@/lib/errors";
 import { hace } from "@/lib/format";
@@ -38,11 +39,23 @@ const dotStyle = {
 
 const horaCorta = (d: string | null) =>
   d
-    ? new Intl.DateTimeFormat("es-CO", { hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(d))
+    ? new Intl.DateTimeFormat("es-CO", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "America/Bogota" }).format(new Date(d))
     : "—";
 
 export default async function ClaraPage() {
   const supabase = await createPublicSchemaClient();
+  const ahora = ahoraMs();
+  const hace24 = new Date(ahora - 86_400_000).toISOString();
+  // Los contadores se piden aparte: salir de la lista (que trae las 500 más recientes) hacía
+  // que «Total» dijera 500 con casi 2.000 conversaciones guardadas.
+  const contar = () => supabase.from("conversations").select("user_id", { count: "exact", head: true });
+  const contadores = Promise.all([
+    contar(),
+    contar().gt("unread", 0),
+    contar().gte("last_message_at", hace24),
+    contar().gt("unread", 0).lt("last_message_at", hace24),
+    contar().eq("status", "clara"),
+  ]);
   const { data, error } = await supabase
     .from("conversations")
     .select("user_id,user_phone,display_name,channel,status,last_message,last_message_at,unread")
@@ -51,15 +64,7 @@ export default async function ClaraPage() {
 
   const convos = (data ?? []) as Convo[];
 
-  const now = Date.now();
-  const day = 24 * 60 * 60 * 1000;
-  const total = convos.length;
-  const unread = convos.filter((c) => (c.unread ?? 0) > 0).length;
-  const activosHoy = convos.filter((c) => c.last_message_at && now - new Date(c.last_message_at).getTime() < day).length;
-  const sinRespuesta = convos.filter(
-    (c) => (c.unread ?? 0) > 0 && c.last_message_at && now - new Date(c.last_message_at).getTime() > day,
-  ).length;
-  const enClara = convos.filter((c) => c.status === "clara").length;
+  const [total, unread, activosHoy, sinRespuesta, enClara] = (await contadores).map((r) => (r.error ? "—" : (r.count ?? 0)));
 
   // Agrupado por día (newest day first), dentro del día por hora ascendente (orden de llegada).
   const grouped = groupByDay(convos, (c) => c.last_message_at).map((g) => ({
@@ -75,7 +80,7 @@ export default async function ClaraPage() {
     <div className="space-y-8">
       <header>
         <h1 className="font-display text-3xl text-bosque">Clara</h1>
-        <p className="text-muted text-sm mt-1">Conversaciones agrupadas por día, en orden de llegada.</p>
+        <p className="text-muted text-sm mt-1">Conversaciones agrupadas por día, en orden de llegada. La lista trae las 500 más recientes.</p>
       </header>
 
       {error && (
@@ -150,11 +155,11 @@ export default async function ClaraPage() {
   );
 }
 
-function Card({ label, value, accent }: { label: string; value: number; accent?: boolean }) {
+function Card({ label, value, accent }: { label: string; value: number | string; accent?: boolean }) {
   return (
     <div className="bg-bg-card border border-border rounded-xl px-4 py-3">
       <div className="text-xs text-muted">{label}</div>
-      <div className={`font-display text-2xl mt-1 ${accent ? "text-dorado-oscuro" : "text-bosque"}`}>{value}</div>
+      <div className={`font-display text-2xl mt-1 ${accent ? "text-dorado-texto" : "text-bosque"}`}>{value}</div>
     </div>
   );
 }

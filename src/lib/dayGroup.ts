@@ -1,10 +1,8 @@
+import { hoyBogota } from "@/lib/fechas";
+
 export function dayKey(d: Date | string): string {
-  const date = typeof d === "string" ? new Date(d) : d;
-  // YYYY-MM-DD en zona local
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, "0");
-  const dd = String(date.getDate()).padStart(2, "0");
-  return `${y}-${m}-${dd}`;
+  // El día en Bogotá: en Railway (UTC) un mensaje de las 8 de la noche caía en «mañana».
+  return hoyBogota(typeof d === "string" ? new Date(d) : d);
 }
 
 export function dayLabel(key: string): string {

@@ -71,7 +71,7 @@ export const EQUIPAMIENTO_INCLUIDO = [
 export const EQUIPAMIENTO_OPCIONAL = [
   "Bolso delantero (no disponible en todos los modelos)",
   "Pedales automáticos o SPD en lugar de los de plataforma",
-  "Retirar las alforjas si no las querés",
+  "Retirar las alforjas si no las quieres",
 ] as const;
 
 /** Equipamiento bajo petición, sujeto a disponibilidad (dossier, pág. 11). */
@@ -102,7 +102,7 @@ export const BIKES: BikeSeed[] = [
     tagline: "Robusta, polivalente y lista para cualquier terreno",
     description:
       "Si te gusta pedalear por tus propios medios y disfrutar del Camino con calma, esta es tu mejor elección. Tiene una postura más deportiva, pensada para caminos de tierra y tramos off-road. Admite alforjas de 20 litros por cada lado y lleva ruedas tubelizadas, casi imposibles de pinchar.",
-    ideal_para: "Ideal si buscás una experiencia auténtica y sin motores.",
+    ideal_para: "Ideal si buscas una experiencia auténtica y sin motores.",
     sizes: ["S", "M", "L", "XL"],
     sizes_note: "Talla XL sujeta a disponibilidad",
     wheels: ['Ruedas 29" en S · M · L · XL'],
@@ -161,7 +161,7 @@ export const BIKES: BikeSeed[] = [
     pilgrim_service: "Alquiler de Bicicletas MTB doble suspensión",
     tagline: "Espíritu deportivo para terrenos exigentes",
     description:
-      "Perfecta para quienes disfrutan bajando por pistas o caminos más técnicos. La suspensión delantera y trasera hace que vayas más cómodo, aunque se recomienda equipaje ligero (15 litros). También lleva ruedas tubelizadas, así que evitás los pinchazos.",
+      "Perfecta para quienes disfrutan bajando por pistas o caminos más técnicos. La suspensión delantera y trasera hace que vayas más cómodo, aunque se recomienda equipaje ligero (15 litros). También lleva ruedas tubelizadas, así que evitas los pinchazos.",
     ideal_para: "Ideal para quien quiere divertirse rodando por terrenos exigentes.",
     sizes: ["S", "M", "L"],
     sizes_note: null,
@@ -250,7 +250,7 @@ export const BIKES: BikeSeed[] = [
     tagline: "La más elegida por los peregrinos",
     description:
       "Ideal para quienes quieren disfrutar del Camino con ayuda en las cuestas y más autonomía cada día. Admite alforjas de 20 litros, lleva ruedas tubelizadas y ofrece una gran comodidad de marcha.",
-    ideal_para: "Perfecta si querés disfrutar sin preocuparte por el esfuerzo.",
+    ideal_para: "Perfecta si quieres disfrutar sin preocuparte por el esfuerzo.",
     sizes: ["S", "M", "L", "XL"],
     sizes_note: "Talla XL sujeta a disponibilidad",
     wheels: [
@@ -352,9 +352,9 @@ export const CONDICIONES_ALQUILER = {
   modelo:
     "El modelo concreto está sujeto a disponibilidad. Se garantiza la gama contratada y una bicicleta de prestaciones equivalentes en la talla disponible para tus fechas.",
   talla:
-    "Necesitamos tu estatura para asignar la talla. Si no la mandás a tiempo no podemos gestionar el alquiler.",
+    "Necesitamos tu estatura para asignar la talla. Si no la mandas a tiempo no podemos gestionar el alquiler.",
   pedales:
-    "Por defecto llevan pedales de plataforma. Si preferís calas (tipo Shimano/SPD) hay que avisarlo al contratar.",
+    "Por defecto llevan pedales de plataforma. Si prefieres calas (tipo Shimano/SPD) hay que avisarlo al contratar.",
   entrega:
     "Enviamos la bicicleta al primer alojamiento de tu Camino, con unas 48 horas de antelación. Llega montada; solo hay que ajustar manillar y sillín.",
   devolucion:
@@ -366,5 +366,5 @@ export const CONDICIONES_ALQUILER = {
   seguro:
     "Todas las bicicletas llevan un seguro básico (responsabilidad civil hasta 100.000 €, gastos médicos de urgencia hasta 1.500 € y asistencia para retornar la bici en caso de accidente). El seguro a todo riesgo es opcional y amplía la cobertura a daños por caída, robo con la bici inmovilizada, responsabilidad civil hasta 200.000 € y defensa jurídica hasta 1.500 €.",
   equipamiento_extraviado:
-    "Si dejás parte del equipamiento en un punto distinto al de devolución, se descuentan 25 € de la fianza por gastos de recogida.",
+    "Si dejas parte del equipamiento en un punto distinto al de devolución, se descuentan 25 € de la fianza por gastos de recogida.",
 } as const;

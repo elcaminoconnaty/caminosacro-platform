@@ -143,7 +143,7 @@ export default function CalendarioContenido({
               />
             </label>
             <span className="text-[11px] text-muted">{CADENCIA[cadencia].ayuda} Se usa para proponer el siguiente día libre.</span>
-            {aviso && <span className="text-[11px] text-dorado-oscuro">{aviso}</span>}
+            {aviso && <span className="text-[11px] text-dorado-texto">{aviso}</span>}
           </div>
         </div>
 

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Trash2, Copy, ArrowUpDown, ArrowUp, ArrowDown, Search } from "lucide-react";
 import { eur, fechaCorta } from "@/lib/format";
-import { QUOTE_STATUSES, STATUS_COLORS, STATUS_LABELS, statusLabel } from "@/lib/quoteStatus";
+import { QUOTE_STATUSES, STATUS_COLORS, STATUS_LABELS } from "@/lib/quoteStatus";
 import { updateQuoteStatus, deleteQuote, duplicateQuote } from "./[id]/actions";
 import { coincideCotizacion } from "@/lib/quotes/buscar";
 import { enFoco, resumirFranja, type Foco } from "@/lib/quotes/franjaHoy";
@@ -18,6 +18,7 @@ export type QuoteRow = {
   client_email: string | null;
   route_name: string | null;
   start_date: string | null;
+  end_date: string | null;
   people: number | null;
   total_eur: number;
   cost_eur: number;
@@ -78,7 +79,7 @@ function cmp(a: QuoteRow, b: QuoteRow, key: SortKey): number {
   }
 }
 
-export default function QuotesTable({ rows, hoy }: { rows: QuoteRow[]; hoy: string }) {
+export default function QuotesTable({ rows, hoy, focoInicial = null }: { rows: QuoteRow[]; hoy: string; focoInicial?: Foco | null }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -93,7 +94,7 @@ export default function QuotesTable({ rows, hoy }: { rows: QuoteRow[]; hoy: stri
   const [sortDir, setSortDir] = useState<SortDir>("desc");
   // Cubo de la franja «Hoy» que está aplicado. Es un filtro más, no una vista aparte: se
   // combina con la búsqueda y con los demás, y «Limpiar» también lo quita.
-  const [foco, setFoco] = useState<Foco | null>(null);
+  const [foco, setFoco] = useState<Foco | null>(focoInicial);
 
   const franja = useMemo(() => resumirFranja(rows, hoy), [rows, hoy]);
 
@@ -231,6 +232,13 @@ export default function QuotesTable({ rows, hoy }: { rows: QuoteRow[]; hoy: stri
         })}
       </section>
 
+      {foco === "cerrar" && (
+        <p className="text-sm bg-bg-card border border-border rounded-xl px-4 py-3">
+          Viajes que ya terminaron. Si todo salió bien, cámbiales el estado a «Completada».{" "}
+          <button type="button" onClick={() => setFoco(null)} className="text-bosque underline">Ver todas</button>
+        </p>
+      )}
+
       {/* Controles */}
       <div className="bg-bg-card border border-border rounded-xl p-3 space-y-3">
         <div className="flex flex-wrap items-center gap-3">
@@ -239,6 +247,7 @@ export default function QuotesTable({ rows, hoy }: { rows: QuoteRow[]; hoy: stri
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
+              aria-label="Buscar cotizaciones"
               placeholder="Buscar por cliente, correo, teléfono, código o ruta…"
               className="w-full pl-9 pr-3 py-2 rounded-md border border-border bg-white text-sm"
             />
@@ -246,6 +255,7 @@ export default function QuotesTable({ rows, hoy }: { rows: QuoteRow[]; hoy: stri
           <select
             value={routeFilter}
             onChange={(e) => setRouteFilter(e.target.value)}
+            aria-label="Filtrar por ruta"
             className="px-3 py-2 rounded-md border border-border bg-white text-sm max-w-[220px]"
           >
             <option value="">Todas las rutas</option>
@@ -270,8 +280,10 @@ export default function QuotesTable({ rows, hoy }: { rows: QuoteRow[]; hoy: stri
             return (
               <button
                 key={s}
+                type="button"
+                aria-pressed={on}
                 onClick={() => toggleStatus(s)}
-                className={`text-[11px] px-2 py-0.5 rounded transition ${on ? STATUS_COLORS[s] : "bg-zinc-100 text-zinc-400 line-through"}`}
+                className={`text-xs px-2.5 py-1 rounded transition ${on ? STATUS_COLORS[s] : "bg-zinc-100 text-zinc-500 line-through"}`}
               >
                 {STATUS_LABELS[s]}
               </button>
@@ -286,7 +298,41 @@ export default function QuotesTable({ rows, hoy }: { rows: QuoteRow[]; hoy: stri
 
       {/* Tabla */}
       <section className="bg-bg-card border border-border rounded-xl overflow-hidden">
-        <div className="overflow-x-auto">
+        {/* Celular: una tarjeta por cotización. La tabla de doce columnas obligaba a arrastrar
+            de lado para ver el saldo. Duplicar y borrar quedan para el computador. */}
+        <ul className="md:hidden divide-y divide-border">
+          {filtered.map((q) => (
+            <li key={q.id}>
+              <Link href={`/seguimiento/${q.id}`} className="block px-4 py-3 active:bg-taupe/30">
+                <span className="flex items-center justify-between gap-3">
+                  <span className="text-xs text-muted">
+                    {q.code}{q.start_date && ` · sale ${fechaCorta(q.start_date)}`}
+                  </span>
+                  {q.status && (
+                    <span className={`shrink-0 text-[11px] px-2 py-0.5 rounded ${STATUS_COLORS[q.status as keyof typeof STATUS_COLORS] ?? "bg-zinc-100 text-zinc-700"}`}>
+                      {STATUS_LABELS[q.status as keyof typeof STATUS_LABELS] ?? q.status}
+                    </span>
+                  )}
+                </span>
+                <span className="mt-1 flex items-baseline justify-between gap-3">
+                  <span className="font-medium truncate">{q.client_name || "Sin nombre"}</span>
+                  <span className="shrink-0 tabular-nums">{q.total_eur > 0 ? eur(q.total_eur) : "Sin precio"}</span>
+                </span>
+                <span className="mt-0.5 flex items-baseline justify-between gap-3 text-xs text-muted">
+                  <span className="truncate">{q.route_name || "Sin ruta"}</span>
+                  {q.cobrado > 0 && <span className="shrink-0">{q.saldo > 0.01 ? `debe ${eur(q.saldo)}` : "pagado"}</span>}
+                </span>
+                {q.sin_firmar > 0 && <span className="mt-1 block text-xs font-medium text-red-700">Falta firmar el contrato</span>}
+              </Link>
+            </li>
+          ))}
+          {filtered.length === 0 && (
+            <li className="px-4 py-12 text-center text-sm text-muted">
+              {rows.length === 0 ? "Sin cotizaciones aún." : "Ninguna cotización coincide con los filtros."}
+            </li>
+          )}
+        </ul>
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="bg-taupe/30 text-muted text-xs uppercase tracking-wider">
               <tr>
@@ -310,23 +356,23 @@ export default function QuotesTable({ rows, hoy }: { rows: QuoteRow[]; hoy: stri
                   <td className="px-4 py-2.5 whitespace-nowrap">
                     <Link href={`/seguimiento/${q.id}`} className="text-bosque font-medium hover:underline">{q.code}</Link>
                     {esCotizacionWeb(q.source) && (
-                      <span className="ml-1.5 align-middle text-[10px] px-1.5 py-0.5 rounded bg-dorado-oscuro/15 text-dorado-oscuro font-semibold uppercase tracking-wide">Web</span>
+                      <span className="ml-1.5 align-middle text-[10px] px-1.5 py-0.5 rounded bg-dorado/30 text-[#6b4700] font-semibold uppercase tracking-wide">Web</span>
                     )}
                     {esCotizacionBayMax(q.source) && (
                       <span className="ml-1.5 align-middle text-[10px] px-1.5 py-0.5 rounded bg-bosque-medio/15 text-bosque-medio font-semibold uppercase tracking-wide">BayMax</span>
                     )}
                     {esCotizacionIsabel(q.source) && (
-                      <span className="ml-1.5 align-middle text-[10px] px-1.5 py-0.5 rounded bg-dorado-oscuro/15 text-dorado-oscuro font-semibold uppercase tracking-wide">Isabel</span>
+                      <span className="ml-1.5 align-middle text-[10px] px-1.5 py-0.5 rounded bg-dorado/30 text-[#6b4700] font-semibold uppercase tracking-wide">Isabel</span>
                     )}
                   </td>
                   <td className="px-4 py-2.5 whitespace-nowrap">{q.client_name || <span className="text-muted">—</span>}</td>
                   <td className="px-4 py-2.5 whitespace-nowrap text-muted text-xs font-mono">{q.client_phone || "—"}</td>
-                  <td className="px-4 py-2.5 text-muted">{q.route_name || "—"}</td>
+                  <td className="px-4 py-2.5 text-muted min-w-48">{q.route_name || "—"}</td>
                   <td className="px-4 py-2.5 whitespace-nowrap text-muted">{q.start_date ? fechaCorta(q.start_date) : "—"}</td>
                   <td className="px-4 py-2.5 text-muted text-center">{q.people ?? "—"}</td>
                   <td className="px-4 py-2.5 text-right">{q.total_eur > 0 ? eur(q.total_eur) : <span className="text-muted">—</span>}</td>
                   <td className="px-4 py-2.5 text-right">{q.cobrado > 0 ? eur(q.cobrado) : <span className="text-muted">—</span>}</td>
-                  <td className={`px-4 py-2.5 text-right ${q.saldo > 0 ? "text-amber-700 font-medium" : "text-muted"}`}>
+                  <td className={`px-4 py-2.5 text-right ${q.saldo > 0.01 ? "text-amber-800 font-medium" : "text-muted"}`}>
                     {q.total_eur > 0 ? eur(q.saldo) : "—"}
                   </td>
                   {/* Firmas: "1 de 2" y en rojo si falta alguna. Sin contratos emitidos
@@ -370,6 +416,7 @@ export default function QuotesTable({ rows, hoy }: { rows: QuoteRow[]; hoy: stri
                       value={q.status ?? ""}
                       onChange={(e) => onChangeStatus(q.id, e.target.value)}
                       disabled={pending}
+                      aria-label={`Estado de ${q.code}`}
                       className={`text-[11px] px-2 py-1 rounded border-0 cursor-pointer ${q.status ? STATUS_COLORS[q.status as keyof typeof STATUS_COLORS] ?? "bg-zinc-100 text-zinc-700" : "bg-zinc-100 text-zinc-700"}`}
                     >
                       {!q.status && <option value="">—</option>}

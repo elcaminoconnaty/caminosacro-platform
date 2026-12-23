@@ -144,7 +144,7 @@ export default function BarraCopy({ piezaId, captionInicial, hashtagsIniciales, 
         </p>
       )}
 
-      {aviso && <p className="text-[11px] text-dorado-oscuro leading-snug">{aviso}</p>}
+      {aviso && <p className="text-[11px] text-dorado-texto leading-snug">{aviso}</p>}
 
       {caption.length > 0 &&
         (hallazgos.length === 0 ? (
@@ -159,7 +159,7 @@ export default function BarraCopy({ piezaId, captionInicial, hashtagsIniciales, 
                 className={
                   h.gravedad === "error"
                     ? "flex items-start gap-1.5 text-[11px] text-pink-800 leading-snug"
-                    : "flex items-start gap-1.5 text-[11px] text-dorado-oscuro leading-snug"
+                    : "flex items-start gap-1.5 text-[11px] text-dorado-texto leading-snug"
                 }
               >
                 <TriangleAlert size={11} className="mt-px shrink-0" />

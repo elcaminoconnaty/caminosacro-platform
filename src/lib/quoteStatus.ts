@@ -44,7 +44,7 @@ export const STATUS_COLORS: Record<QuoteStatus, string> = {
   aceptada: "bg-emerald-100 text-emerald-800",
   pago_parcial: "bg-amber-100 text-amber-800",
   pago_completo: "bg-bosque text-white",
-  completada: "bg-dorado/40 text-dorado-oscuro",
+  completada: "bg-dorado/40 text-[#6b4700]",
   cancelada: "bg-red-100 text-red-700",
 };
 

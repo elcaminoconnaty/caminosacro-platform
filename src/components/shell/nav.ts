@@ -1,6 +1,6 @@
 import {
-  BedDouble, BookOpen, CalendarDays, Coins, FileText, Images, ListChecks, MessageCircle,
-  Settings, Sparkles, UserRound, Wallet, type LucideIcon,
+  BedDouble, BookOpen, CalendarDays, Coins, FileText, House, Images, ListChecks, MessageCircle,
+  Settings, Sparkles, Wallet, type LucideIcon,
 } from "lucide-react";
 
 /**
@@ -11,13 +11,12 @@ export type NavItem = {
   href: string;
   label: string;
   icon: LucideIcon;
-  soon?: boolean;
 };
 
 export const NAV: NavItem[] = [
+  { href: "/inicio", label: "Inicio", icon: House },
   { href: "/clara", label: "Clara", icon: MessageCircle },
   { href: "/asistente", label: "Asistente", icon: Sparkles },
-  { href: "/isabel", label: "Isabel", icon: UserRound, soon: true },
   { href: "/cotizaciones", label: "Cotizaciones", icon: FileText },
   { href: "/seguimiento", label: "Seguimiento", icon: ListChecks },
   { href: "/calendario", label: "Calendario", icon: CalendarDays },
@@ -25,12 +24,12 @@ export const NAV: NavItem[] = [
   { href: "/catalogo", label: "Catálogo", icon: BookOpen },
   { href: "/hoteles", label: "Hoteles", icon: BedDouble },
   { href: "/contenido", label: "Contenido", icon: Images },
-  { href: "/tokens", label: "Tokens & Costo", icon: Coins },
+  { href: "/tokens", label: "Tokens y costo", icon: Coins },
   { href: "/configuracion", label: "Configuración", icon: Settings },
 ];
 
 /** Lo que va a un toque del pulgar en el celular; el resto queda en "Más". */
-export const PESTANAS_CELULAR = ["/seguimiento", "/cotizaciones", "/asistente", "/calendario"];
+export const PESTANAS_CELULAR = ["/inicio", "/seguimiento", "/cotizaciones", "/calendario"];
 
 export function enSeccion(path: string, href: string) {
   return path === href || path.startsWith(`${href}/`);

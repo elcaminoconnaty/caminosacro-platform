@@ -31,3 +31,8 @@ export function diasEntre(desde: string, hasta: string): number {
 export function validezPorDefecto(ahora?: Date): string {
   return sumarDias(hoyBogota(ahora), 30);
 }
+
+/** El instante actual, para las pantallas de servidor que comparan contra «ahora». */
+export function ahoraMs(): number {
+  return Date.now();
+}

@@ -74,7 +74,7 @@ export default async function FirmaContrato({ params }: { params: Promise<{ toke
     return (
       <Aviso
         titulo="Ya firmaste"
-        detalle={`Tu firma quedó registrada el ${new Date(firmante.signed_at).toLocaleDateString("es-CO")}. El contrato se celebra cuando firmen todos: falta ${faltan.join(" y ") || "cerrar el documento"}. Te llegará la copia con todas las firmas a tu correo.`}
+        detalle={`Tu firma quedó registrada el ${new Date(firmante.signed_at).toLocaleDateString("es-CO", { timeZone: "America/Bogota" })}. El contrato se celebra cuando firmen todos: falta ${faltan.join(" y ") || "cerrar el documento"}. Te llegará la copia con todas las firmas a tu correo.`}
       />
     );
   }
@@ -82,7 +82,7 @@ export default async function FirmaContrato({ params }: { params: Promise<{ toke
     return (
       <Aviso
         titulo="¡Contrato ya firmado!"
-        detalle={`Este contrato fue firmado el ${contract.signed_at ? new Date(contract.signed_at).toLocaleDateString("es-CO") : ""}. Te enviamos la copia a tu correo. ¡Buen Camino!`}
+        detalle={`Este contrato fue firmado el ${contract.signed_at ? new Date(contract.signed_at).toLocaleDateString("es-CO", { timeZone: "America/Bogota" }) : ""}. Te enviamos la copia a tu correo. ¡Buen Camino!`}
       />
     );
   }
@@ -98,7 +98,7 @@ export default async function FirmaContrato({ params }: { params: Promise<{ toke
       />
     );
   }
-  if (contract.token_expires_at && new Date(contract.token_expires_at).getTime() < Date.now()) {
+  if (contract.token_expires_at && yaPaso(contract.token_expires_at)) {
     return <Aviso titulo="Enlace vencido" detalle="Por seguridad, los enlaces de firma vencen. Escríbenos a reservas@caminosacro.com y te enviamos uno nuevo." />;
   }
 

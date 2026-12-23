@@ -1,6 +1,5 @@
+import { montoEs } from "@/lib/format";
 import { Document, Page, Text, View, StyleSheet, Image } from "@react-pdf/renderer";
-import fs from "node:fs";
-import path from "node:path";
 // Fuentes, paleta y cabecera/pie de la marca. Importarlo registra las fuentes.
 import { C, SERIF, SERIF_BOLD, SANS, SANS_BOLD, PageHeader, PageFooter } from "@/lib/pdfChrome";
 import { FIANZA_POR_BICI_EUR } from "@/lib/bikes/catalog";
@@ -241,8 +240,6 @@ export type QuotePDFProps = {
   } | null;
   stages?: Array<{ day: number; from_place: string | null; to_place: string | null; km: number | null; accommodation: string | null }>;
   optionals?: Array<{ category: string; name: string; unit: string; price_cs: number }>;
-  trm?: { eur_cop: number; date: string } | null;
-  generatedAt?: Date;
   /** Buffer del cover photo (cargar con fs.readFileSync en server action) */
   coverImage?: Buffer | string;
   /** Suplementos para la nota debajo de los precios */
@@ -427,8 +424,7 @@ export type CondicionesCotizacion = {
 };
 
 // =============== HELPERS ===============
-const fmtEur = (n: number) =>
-  new Intl.NumberFormat("es-ES", { maximumFractionDigits: 0 }).format(n);
+const fmtEur = montoEs;
 
 const MES_NUM_TO_ES: Record<number, string> = {
   1: "Enero", 2: "Febrero", 3: "Marzo", 4: "Abril", 5: "Mayo", 6: "Junio",
@@ -439,12 +435,6 @@ function fechaLargaCustom(d: string | null): string {
   if (!d) return "—";
   const dt = new Date(d + "T00:00:00");
   return `${dt.getDate()} de ${MES_NUM_TO_ES[dt.getMonth() + 1]} ${dt.getFullYear()}`;
-}
-
-function fechaCorta(d: string | null): string {
-  if (!d) return "";
-  const dt = new Date(d + "T00:00:00");
-  return `${String(dt.getDate()).padStart(2, "0")}`;
 }
 
 const MES_ABBR = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
@@ -609,7 +599,7 @@ const CAT_TITLE: Record<string, string> = {
 const CAT_ORDER = ["seguro", "noche_extra", "meal", "transfer", "tour", "gift"];
 
 // =============== COMPONENT ===============
-export function QuotePDF({ quote, route, stages, optionals, trm, generatedAt = new Date(), coverImage, seasonNote, priceNote, priceBlocks, selectedOptionals, bikeFleet, selectedBikes, esRutaBici, baseEur, seasonSupplement, roomBreakdown, customRooms, itineraryExtras, condiciones }: QuotePDFProps) {
+export function QuotePDF({ quote, route, stages, optionals, coverImage, seasonNote, priceNote, priceBlocks, selectedOptionals, bikeFleet, selectedBikes, esRutaBici, baseEur, seasonSupplement, roomBreakdown, customRooms, itineraryExtras, condiciones }: QuotePDFProps) {
   /** Lo pactado distinto con este cliente. Vacío = el texto de siempre. */
   const cond = condiciones ?? {};
   const total = Number(quote.total_eur) || 0;

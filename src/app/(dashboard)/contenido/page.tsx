@@ -82,7 +82,7 @@ export default async function ContenidoPage() {
       </div>
 
       {error && (
-        <p className="text-xs text-dorado-oscuro">
+        <p className="text-xs text-dorado-texto">
           No se pudieron leer las piezas: {mensajeError(error)}
         </p>
       )}

@@ -21,14 +21,20 @@ export function BarraInferior({ email }: { email: string }) {
   const [abierto, setAbierto] = useState(false);
 
   // Al cambiar de pantalla, la hoja se cierra.
-  useEffect(() => setAbierto(false), [path]);
+  const [pantalla, setPantalla] = useState(path);
+  if (pantalla !== path) {
+    setPantalla(path);
+    setAbierto(false);
+  }
 
   // Mientras la hoja está abierta, la página de atrás no se desplaza.
   useEffect(() => {
     if (!abierto) return;
+    const cerrar = (e: KeyboardEvent) => { if (e.key === "Escape") setAbierto(false); };
+    window.addEventListener("keydown", cerrar);
     const antes = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    return () => { document.body.style.overflow = antes; };
+    return () => { document.body.style.overflow = antes; window.removeEventListener("keydown", cerrar); };
   }, [abierto]);
 
   const enMas = RESTO.some((n) => enSeccion(path, n.href));
@@ -92,7 +98,7 @@ export function BarraInferior({ email }: { email: string }) {
               </button>
             </div>
             <nav className="grid grid-cols-3 gap-2 p-4" aria-label="Otras secciones">
-              {RESTO.map(({ href, label, icon: Icon, soon }) => {
+              {RESTO.map(({ href, label, icon: Icon }) => {
                 const on = enSeccion(path, href);
                 return (
                   <Link
@@ -106,9 +112,6 @@ export function BarraInferior({ email }: { email: string }) {
                   >
                     <Icon size={22} className={on ? "" : "text-bosque"} />
                     <span className="leading-tight">{label}</span>
-                    {soon && !on && (
-                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-taupe text-muted">Pronto</span>
-                    )}
                   </Link>
                 );
               })}

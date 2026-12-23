@@ -19,7 +19,7 @@ import {
  * (reexportar un tipo importado) parece inofensivo, pero el transform de Next lo cuenta como
  * export de verdad y emite `ensureServerEntryExports([..., X])` sobre un binding que TypeScript
  * ya borró: el chunk revienta con "X is not defined" al evaluarse y se caen TODAS las acciones
- * de /seguimiento/[id] —incluido "Generar PDF"—. Si necesitás el tipo, importalo directo de
+ * de /seguimiento/[id] —incluido "Generar PDF"—. Si necesitas el tipo, impórtalo directo de
  * `@/lib/quotes/bikeQuote`. (Un `export type X = {...}` declarado acá sí se borra entero y no molesta.)
  */
 

@@ -29,10 +29,10 @@ export default function PanelCampos({ definicion, valores, rutas, onCambio, onEl
             <span className="flex items-baseline justify-between">
               <span className="text-xs text-fg">
                 {campo.etiqueta}
-                {campo.requerido && <span className="text-dorado-oscuro"> *</span>}
+                {campo.requerido && <span className="text-dorado-texto"> *</span>}
               </span>
               {campo.maxLargo != null && campo.tipo !== "ruta" && (
-                <span className={excedido ? "text-[10px] text-dorado-oscuro" : "text-[10px] text-muted"}>
+                <span className={excedido ? "text-[10px] text-dorado-texto" : "text-[10px] text-muted"}>
                   {valor.length}/{campo.maxLargo}
                 </span>
               )}
@@ -83,7 +83,7 @@ export default function PanelCampos({ definicion, valores, rutas, onCambio, onEl
 
             {campo.ayuda && <span className="text-[11px] text-muted leading-snug">{campo.ayuda}</span>}
             {excedido && (
-              <span className="text-[11px] text-dorado-oscuro leading-snug">
+              <span className="text-[11px] text-dorado-texto leading-snug">
                 Se pasa del largo recomendado. No se bloquea, pero puede salirse del lienzo.
               </span>
             )}

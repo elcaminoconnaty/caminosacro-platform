@@ -149,7 +149,7 @@ export function PaginaInformeFirmas(p: InformeFirmasProps) {
             <Text style={s.firmanteRol}>{f.rolTexto}</Text>
           </View>
           {f.trazo ? (
-            // eslint-disable-next-line jsx-a11y/alt-text -- react-pdf no acepta alt
+             
             <Image style={s.trazo} src={f.trazo} />
           ) : (
             <Text style={s.trazoMecanico}>{tituloCase(f.nombre)}</Text>

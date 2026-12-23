@@ -42,7 +42,7 @@ export const MOTIVO_LABEL: Record<string, string> = {
 
 export const MOTIVO_EXPLICACION: Record<string, string> = {
   sin_tarifas_ano:
-    "El año de salida no tiene tarifas cargadas para esa ruta y alojamiento. Cargalas en el catálogo y la web lo cotiza sola.",
+    "El año de salida no tiene tarifas cargadas para esa ruta y alojamiento. Cárgalas en el catálogo y la web lo cotiza sola.",
   a_medida: "La ruta no tiene tarifa publicada: hay que armarla a mano y registrarla acá.",
 };
 

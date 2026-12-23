@@ -12,8 +12,6 @@ export type Opt = {
   price_cs: number;
 };
 
-const eur = (n: number) =>
-  new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR", maximumFractionDigits: 0 }).format(n);
 
 const CAT_LABEL: Record<string, string> = {
   seguro: "Seguros",
