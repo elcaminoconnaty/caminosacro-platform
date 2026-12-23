@@ -1,5 +1,6 @@
 "use client";
 
+import { sumarDias } from "@/lib/fechas";
 import { useMemo, useState, useTransition } from "react";
 import { updateQuote } from "./actions";
 import { detectSeason, notaSuplementoManual, type SeasonSupplements } from "@/lib/seasons";
@@ -299,8 +300,7 @@ function Editor({
     setRouteId(r?.id ?? null);
     const dias = Number(r?.days) || 0;
     if (dias > 0 && startDate) {
-      const fin = new Date(new Date(startDate + "T00:00:00").getTime() + (dias - 1) * 86400000);
-      setEndDate(fin.toISOString().slice(0, 10));
+      setEndDate(sumarDias(startDate, dias - 1));
     }
   }
 
@@ -314,8 +314,7 @@ function Editor({
     if (nuevo && startDate && endDate) {
       const delta = Math.round((Date.parse(nuevo + "T00:00:00Z") - Date.parse(startDate + "T00:00:00Z")) / 86400000);
       if (Number.isFinite(delta) && delta !== 0) {
-        const fin = new Date(Date.parse(endDate + "T00:00:00Z") + delta * 86400000);
-        setEndDate(fin.toISOString().slice(0, 10));
+        setEndDate(sumarDias(endDate, delta));
       }
     }
     setStartDate(nuevo);

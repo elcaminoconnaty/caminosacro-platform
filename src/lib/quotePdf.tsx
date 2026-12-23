@@ -1,3 +1,4 @@
+import { sumarDias } from "@/lib/fechas";
 import { montoEs } from "@/lib/format";
 import { Document, Page, Text, View, StyleSheet, Image } from "@react-pdf/renderer";
 // Fuentes, paleta y cabecera/pie de la marca. Importarlo registra las fuentes.
@@ -450,9 +451,7 @@ function fechaDia(start: string | null, dayOffset: number): string {
 // Suma días a una fecha ISO y devuelve ISO (para el rango de portada con noches extra).
 function sumarDiasIso(start: string | null, dias: number): string | null {
   if (!start) return null;
-  const d = new Date(start + "T00:00:00");
-  d.setDate(d.getDate() + dias);
-  return d.toISOString().slice(0, 10);
+  return sumarDias(start.slice(0, 10), dias);
 }
 
 function buildDateLine(start: string | null, end: string | null): string {

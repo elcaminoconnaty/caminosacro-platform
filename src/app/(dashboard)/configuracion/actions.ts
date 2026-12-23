@@ -1,5 +1,6 @@
 "use server";
 
+import { exigirEquipo } from "@/lib/seguridad/equipo";
 import { revalidatePath } from "next/cache";
 import { createCommercialClient } from "@/lib/supabase/server";
 import { mensajeError } from "@/lib/errors";
@@ -23,11 +24,13 @@ export async function saveFirmanteSignature(
   slug: string,
   dataUrl: string,
 ): Promise<{ ok?: true; error?: string }> {
+  await exigirEquipo();
   if (!dataUrl.startsWith("data:image/png;base64,") || dataUrl.length > MAX_CHARS) {
     return { error: "La firma no es válida. Vuelve a dibujarla." };
   }
   const supabase = await createCommercialClient();
-  const { data } = await supabase.from("settings").select("value").eq("key", "firmantes").maybeSingle();
+  const { data, error: leerErr } = await supabase.from("settings").select("value").eq("key", "firmantes").maybeSingle();
+  if (leerErr) return { error: mensajeError(leerErr) }; // guardar encima borraría a todos los firmantes
   const lista = (data?.value as { slug: string; data_url?: string | null }[] | null) ?? [];
   if (!lista.some((f) => f.slug === slug)) return { error: "Ese firmante no existe." };
 
@@ -42,8 +45,10 @@ export async function saveFirmanteSignature(
 
 /** Borra la firma de un firmante. Sus contratos vuelven a salir con la firma mecánica. */
 export async function clearFirmanteSignature(slug: string): Promise<{ ok?: true; error?: string }> {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
-  const { data } = await supabase.from("settings").select("value").eq("key", "firmantes").maybeSingle();
+  const { data, error: leerErr } = await supabase.from("settings").select("value").eq("key", "firmantes").maybeSingle();
+  if (leerErr) return { error: mensajeError(leerErr) }; // guardar encima borraría a todos los firmantes
   const lista = (data?.value as { slug: string; data_url?: string | null }[] | null) ?? [];
   const nueva = lista.map((f) => (f.slug === slug ? { ...f, data_url: null } : f));
   const { error } = await supabase
@@ -55,6 +60,7 @@ export async function clearFirmanteSignature(slug: string): Promise<{ ok?: true;
 }
 
 export async function saveOrgSignature(dataUrl: string): Promise<{ ok?: true; error?: string }> {
+  await exigirEquipo();
   if (!dataUrl.startsWith("data:image/png;base64,") || dataUrl.length > MAX_CHARS) {
     return { error: "La firma no es válida. Vuelve a dibujarla." };
   }
@@ -71,6 +77,7 @@ export async function saveOrgSignature(dataUrl: string): Promise<{ ok?: true; er
 }
 
 export async function clearOrgSignature(): Promise<{ ok?: true; error?: string }> {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const { error } = await supabase.from("settings").delete().eq("key", "org_signature");
   if (error) return { error: mensajeError(error) };
@@ -87,6 +94,7 @@ export async function savePilgrimSettings(datos: {
   nombre: string;
   contacto: string;
 }): Promise<{ ok?: true; error?: string }> {
+  await exigirEquipo();
   const email = datos.email.trim();
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     return { error: "Ese correo no es válido." };
@@ -118,6 +126,7 @@ export async function savePilgrimSettings(datos: {
  * (src/lib/contracts/template.ts): si alguna vez se cambian allá, hay que cambiarlos acá.
  */
 export async function saveTravelDocTexts(value: unknown) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const { error } = await supabase
     .from("settings")
@@ -130,6 +139,7 @@ export async function saveTravelDocTexts(value: unknown) {
 
 /** Textos y teléfonos de la Asistencia en Viaje, que es una sola para todos los viajes. */
 export async function saveAsistenciaTexts(value: unknown) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const { error } = await supabase
     .from("settings")
@@ -145,6 +155,7 @@ export async function saveAsistenciaTexts(value: unknown) {
  * pública del cliente lee siempre el archivo vigente, no una copia del momento del envío.
  */
 export async function regenerarAsistencia() {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const r = await renderAndStoreAsistencia(supabase);
   if (r.error) return { error: r.error };
@@ -163,6 +174,7 @@ export async function regenerarAsistencia() {
  * fantasma que nadie sabe de dónde salió.
  */
 export async function saveMensajes(valores: MensajesGuardados): Promise<{ ok?: true; error?: string }> {
+  await exigirEquipo();
   const limpio: MensajesGuardados = {};
   for (const plantilla of PLANTILLAS) {
     const propios = valores[plantilla.id];
@@ -194,6 +206,7 @@ export async function savePlantillaCorreo(fila: {
   body_md: string;
   active: boolean;
 }): Promise<{ ok?: true; error?: string }> {
+  await exigirEquipo();
   const subject = fila.subject.trim();
   const body = fila.body_md.trim();
   if (!subject) return { error: "El asunto no puede quedar vacío." };
@@ -216,6 +229,7 @@ export async function savePlantillaCorreo(fila: {
  * de salir en blanco en la carta de un cliente.
  */
 export async function saveTextosCarta(value: unknown): Promise<{ ok?: true; error?: string }> {
+  await exigirEquipo();
   const limpio = mezclarTextosCarta(value);
   const supabase = await createCommercialClient();
   const { error } = await supabase

@@ -1,5 +1,6 @@
 "use server";
 
+import { exigirEquipo } from "@/lib/seguridad/equipo";
 import { revalidatePath } from "next/cache";
 import { createPublicSchemaClient } from "@/lib/supabase/server";
 import { mensajeError } from "@/lib/errors";
@@ -16,6 +17,7 @@ import { ESTADOS_MANUALES, esEstadoPieza } from "@/lib/contenido/estados";
  * rara guardado hoy es un preview roto mañana.
  */
 export async function guardarSlides(id: string, slides: Slide[]) {
+  await exigirEquipo();
   const parseo = SlidesSchema.safeParse(slides);
   if (!parseo.success) {
     return { error: "Los slides tienen una forma que el editor no reconoce. No se guardó nada." };
@@ -36,6 +38,7 @@ export async function guardarSlides(id: string, slides: Slide[]) {
  * porque escriben todas sus medidas con u() sobre el ancho real del lienzo.
  */
 export async function cambiarFormato(id: string, formato: string) {
+  await exigirEquipo();
   if (!esFormatoId(formato)) return { error: "Ese formato no existe." };
 
   const supabase = await createPublicSchemaClient();
@@ -51,6 +54,7 @@ export async function cambiarFormato(id: string, formato: string) {
 
 
 export async function cambiarEstado(id: string, estado: string) {
+  await exigirEquipo();
   if (!esEstadoPieza(estado) || !ESTADOS_MANUALES.includes(estado)) {
     return { error: "Ese estado no se pone a mano." };
   }

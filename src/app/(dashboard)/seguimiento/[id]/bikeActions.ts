@@ -1,5 +1,6 @@
 "use server";
 
+import { exigirEquipo } from "@/lib/seguridad/equipo";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createCommercialClient } from "@/lib/supabase/server";
@@ -24,6 +25,7 @@ import {
  */
 
 export async function toggleQuoteBike(quoteId: string, bikeId: string, on: boolean, qtyHint?: number | null) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const r = await alternarBici(supabase, quoteId, bikeId, on, qtyHint);
   if (r.error) return { error: r.error };
@@ -33,6 +35,7 @@ export async function toggleQuoteBike(quoteId: string, bikeId: string, on: boole
 }
 
 export async function updateBikeQuantity(quoteId: string, lineId: string, qty: number) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const r = await cambiarCantidadBici(supabase, quoteId, lineId, qty);
   if (r.error) return { error: r.error };
@@ -42,6 +45,7 @@ export async function updateBikeQuantity(quoteId: string, lineId: string, qty: n
 }
 
 export async function crearCotizacionConBici(quoteId: string, seleccion: SeleccionBici[]) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const r = await crearHijaConBici(supabase, quoteId, seleccion);
   if (!r.ok) return { error: r.error };

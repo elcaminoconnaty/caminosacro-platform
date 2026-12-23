@@ -197,6 +197,7 @@ async function main() {
   setInterval(() => void latir(), LATIDO_MS);
 
   // Bucle honesto: si había trabajo, se vuelve a mirar de inmediato (puede haber más).
+  let vacias = 0;
   for (;;) {
     let hubo = false;
     try {
@@ -204,7 +205,10 @@ async function main() {
     } catch (e) {
       console.error("[puente] vuelta fallida:", e instanceof Error ? e.message : e);
     }
-    if (!hubo) await new Promise((r) => setTimeout(r, ESPERA_MS));
+    // Sin encargos, la espera crece hasta 15 s: preguntar cada 3 s todo el día eran 53.000
+    // llamadas diarias a la base para casi nada. Con un encargo, vuelve al ritmo rápido.
+    vacias = hubo ? 0 : vacias + 1;
+    if (!hubo) await new Promise((r) => setTimeout(r, Math.min(ESPERA_MS * Math.max(1, vacias / 20), 15_000)));
   }
 }
 

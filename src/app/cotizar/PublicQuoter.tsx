@@ -77,9 +77,7 @@ export default function PublicQuoter({
 
   const endDate = useMemo(() => {
     if (!startDate || !route?.days) return startDate;
-    const d = new Date(startDate + "T00:00:00");
-    d.setDate(d.getDate() + route.days - 1);
-    return d.toISOString().slice(0, 10);
+    return sumarDias(startDate, route.days - 1);
   }, [startDate, route]);
 
   const season = useMemo(

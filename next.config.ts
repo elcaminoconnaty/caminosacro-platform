@@ -2,6 +2,7 @@ import type { NextConfig } from "next";
 import path from "node:path";
 
 const nextConfig: NextConfig = {
+  poweredByHeader: false,
   turbopack: {
     root: path.resolve(__dirname),
   },
@@ -56,11 +57,24 @@ const nextConfig: NextConfig = {
       { key: "Referrer-Policy", value: "no-referrer" },
       { key: "X-Robots-Tag", value: "noindex, nofollow" },
     ];
+    // Para todo. La política de contenido (CSP) va en proxy.ts porque cambia por petición.
+    const generales = [
+      { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains" },
+      { key: "X-Content-Type-Options", value: "nosniff" },
+      { key: "X-Frame-Options", value: "DENY" },
+      { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+      { key: "Cross-Origin-Opener-Policy", value: "same-origin-allow-popups" },
+      // La ubicación la pide la firma del contrato; lo demás no lo usa nadie.
+      { key: "Permissions-Policy", value: "camera=(), microphone=(), payment=(), usb=(), geolocation=(self), clipboard-write=(self)" },
+    ];
     return [
+      { source: "/:path*", headers: generales },
       { source: "/contrato/:token*", headers: cabeceras },
       { source: "/documentacion/:token*", headers: cabeceras },
       { source: "/correo/:token*", headers: cabeceras },
       { source: "/verificar/:hash*", headers: cabeceras },
+      { source: "/viajero/:token*", headers: cabeceras },
+      { source: "/c/:code*", headers: cabeceras },
     ];
   },
   experimental: {

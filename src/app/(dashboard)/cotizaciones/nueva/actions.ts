@@ -1,5 +1,6 @@
 "use server";
 
+import { exigirEquipo } from "@/lib/seguridad/equipo";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { createCommercialClient } from "@/lib/supabase/server";
@@ -20,11 +21,13 @@ const num = leerNumeroDeCampo;
 export type ClientLite = { id: string; full_name: string; phone: string | null; email: string | null };
 
 export async function findClientByPhone(phone: string): Promise<ClientLite | null> {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   return (await buscarClientePorTelefono(supabase, phone)) as ClientLite | null;
 }
 
 export async function createQuote(formData: FormData) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
 
   const fullName = str(formData.get("client_name"));

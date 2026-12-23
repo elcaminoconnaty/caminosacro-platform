@@ -1,3 +1,4 @@
+import { entornoMinimo } from "@/lib/seguridad/entorno";
 import "server-only";
 import { existsSync } from "node:fs";
 import { mkdir, readFile } from "node:fs/promises";
@@ -22,8 +23,8 @@ export { MODELO };
  *
  * Mismo patrón que el asistente de la plataforma de El Camino con Naty: **Claude Agent SDK con
  * la suscripción de Naty** (token de un año de `claude setup-token`, en Railway como
- * `CLAUDE_CODE_OAUTH_TOKEN`), nada de API de la consola. Por eso al proceso se le quitan
- * `ANTHROPIC_API_KEY` y `ANTHROPIC_AUTH_TOKEN`: si estuvieran, le ganarían al token.
+ * `CLAUDE_CODE_OAUTH_TOKEN`), nada de API de la consola. Por eso al proceso no le llegan
+ * `ANTHROPIC_API_KEY` ni `ANTHROPIC_AUTH_TOKEN`: si estuvieran, le ganarían al token.
  *
  * El SDK levanta un proceso de Claude Code por pregunta, sin NINGUNA herramienta de fábrica
  * (ni Bash, ni archivos, ni web) y sin leer CLAUDE.md ni settings. Solo tiene las de abajo,
@@ -49,18 +50,7 @@ export type Uso = { nombre: string; detalle: string; propuesta?: PropuestaCorreo
 const MAX_RESULTADO = 40_000;
 
 function entornoDelAgente(): Record<string, string> {
-  const env: Record<string, string> = {};
-  for (const [k, v] of Object.entries(process.env)) {
-    if (v === undefined || k === "ANTHROPIC_API_KEY" || k === "ANTHROPIC_AUTH_TOKEN") continue;
-    // Las llaves de la plataforma no tienen nada que hacer en el proceso del agente.
-    if (
-      k === "SUPABASE_SERVICE_ROLE_KEY" || k === "SUPABASE_DB_URL" || k === "SUPABASE_DB_PASSWORD" ||
-      k.startsWith("OUTLOOK_") || k.startsWith("GMAIL_") || k.startsWith("BREVO_") || k.startsWith("N8N_") ||
-      k.startsWith("META_") || k.startsWith("TELEGRAM_") || k.startsWith("QUOTE_EMAIL_") ||
-      k === "CRON_SECRET" || k === "AGENTE_API_SECRET"
-    ) continue;
-    env[k] = v;
-  }
+  const env = entornoMinimo();
   // La Terminal parte el token en dos renglones al copiarlo y Claude Code lo rechaza (pasó en BDO).
   if (env.CLAUDE_CODE_OAUTH_TOKEN) env.CLAUDE_CODE_OAUTH_TOKEN = env.CLAUDE_CODE_OAUTH_TOKEN.replace(/\s+/g, "");
   if (!LOGIN_LOCAL) env.CLAUDE_CONFIG_DIR = path.join(tmpdir(), "asistente-claude");

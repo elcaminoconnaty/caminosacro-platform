@@ -1,5 +1,6 @@
 "use server";
 
+import { exigirEquipo } from "@/lib/seguridad/equipo";
 import { datosDeRuta } from "@/lib/contenido/datos";
 
 /**
@@ -11,6 +12,7 @@ import { datosDeRuta } from "@/lib/contenido/datos";
  * de datos. Para refrescar los datos basta volver a elegir la ruta.
  */
 export async function aplicarRuta(rutaId: string) {
+  await exigirEquipo();
   if (!rutaId) return { ok: true as const, valores: {} as Record<string, string> };
 
   // `datosDeRuta` puede lanzar si el catálogo no responde. Esta acción la llama el

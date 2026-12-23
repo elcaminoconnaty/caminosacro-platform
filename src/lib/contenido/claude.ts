@@ -1,5 +1,7 @@
 import "server-only";
 
+import { entornoMinimo } from "@/lib/seguridad/entorno";
+
 import { query } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -94,6 +96,7 @@ export async function pedirEstructurado<T extends z.ZodType>(
         // Aislamiento: nada de CLAUDE.md ni ajustes del repo mezclados con la voz de marca.
         settingSources: [],
         maxTurns: 1,
+        env: entornoMinimo(),
       },
     });
 

@@ -651,8 +651,6 @@ Cargadas en Railway → Service → Variables. Si rotás la `service_role` key, 
 - `NEXT_PUBLIC_SUPABASE_URL`
 - `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
 - `SUPABASE_SERVICE_ROLE_KEY`
-- `TRM_API_PRIMARY`
-- `TRM_API_FALLBACK`
 - `WP_QUOTER_SECRET` — secreto compartido con WordPress para `/api/wp/*`
 - `QUOTE_EMAIL_WEBHOOK_URL` — webhook n8n "Correo Cotización — Camino Sacro"
 - `QUOTE_EMAIL_WEBHOOK_SECRET` — header `x-webhook-secret` que valida ese workflow

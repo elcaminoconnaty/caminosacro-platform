@@ -1,5 +1,6 @@
 "use server";
 
+import { exigirEquipo } from "@/lib/seguridad/equipo";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createPublicSchemaClient } from "@/lib/supabase/server";
@@ -20,6 +21,7 @@ function slidesDeArranque(id: ArranqueId): Slide[] {
 }
 
 export async function crearPieza(formData: FormData) {
+  await exigirEquipo();
   const formatoCrudo = String(formData.get("formato") ?? "");
   const formato = esFormatoId(formatoCrudo) ? formatoCrudo : FORMATO_POR_DEFECTO;
   const titulo = String(formData.get("titulo") ?? "").trim() || "Pieza sin título";
@@ -39,6 +41,7 @@ export async function crearPieza(formData: FormData) {
 }
 
 export async function duplicarPieza(id: string) {
+  await exigirEquipo();
   const supabase = await createPublicSchemaClient();
   const { data: original, error: errLeer } = await supabase
     .from("contenido_piezas")
@@ -74,6 +77,7 @@ export async function duplicarPieza(id: string) {
  * si hace falta recuperarla a mano.
  */
 export async function borrarPieza(id: string) {
+  await exigirEquipo();
   const supabase = await createPublicSchemaClient();
   const { error } = await supabase.from("contenido_piezas").update({ estado: "archivado" }).eq("id", id);
   if (error) return { error: mensajeError(error) };
@@ -82,6 +86,7 @@ export async function borrarPieza(id: string) {
 }
 
 export async function renombrarPieza(id: string, titulo: string) {
+  await exigirEquipo();
   const limpio = titulo.trim();
   if (!limpio) return { error: "El título no puede quedar vacío." };
 
@@ -98,6 +103,7 @@ export async function renombrarPieza(id: string, titulo: string) {
  * publicadas después de subirlas a Instagram.
  */
 export async function cambiarEstadoPieza(id: string, estado: string) {
+  await exigirEquipo();
   if (!esEstadoPieza(estado) || !ESTADOS_MANUALES.includes(estado)) {
     return { error: "Ese estado no se pone a mano." };
   }

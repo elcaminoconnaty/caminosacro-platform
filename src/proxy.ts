@@ -32,8 +32,47 @@ const PUBLIC_PATHS = [
   "/manifest.webmanifest",
 ];
 
+const SUPABASE = new URL(process.env.NEXT_PUBLIC_SUPABASE_URL!).host;
+
+/**
+ * Qué puede cargar una página. Los scripts llevan un número de un solo uso que cambia en cada
+ * petición: aunque alguien lograra colar un `<script>` (en el nombre de un cliente, en un
+ * chat), el navegador no lo ejecuta. `frame-ancestors` impide meter la plataforma en un
+ * iframe ajeno para robar clics.
+ */
+function politica(nonce: string): string {
+  const dev = process.env.NODE_ENV === "development";
+  return [
+    "default-src 'self'",
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${dev ? " 'unsafe-eval'" : ""}`,
+    "style-src 'self' 'unsafe-inline'", // los estilos en línea de React; no ejecutan nada
+    `img-src 'self' blob: data: https://${SUPABASE}`,
+    `media-src 'self' blob: https://${SUPABASE}`,
+    "font-src 'self' data:",
+    `connect-src 'self' blob: data: https://${SUPABASE} wss://${SUPABASE}${dev ? " ws:" : ""}`,
+    "frame-src 'self' blob:",
+    "worker-src 'self' blob:",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+    ...(dev ? [] : ["upgrade-insecure-requests"]),
+  ].join("; ");
+}
+
 export async function proxy(request: NextRequest) {
-  let response = NextResponse.next({ request });
+  const path = request.nextUrl.pathname;
+  const csp = politica(btoa(crypto.randomUUID()));
+  // `/correo` es HTML de correo con su propia política (ver su route.ts); la API no es una página.
+  const conCsp = !path.startsWith("/correo/") && !path.startsWith("/api/");
+
+  const seguir = () => {
+    const h = new Headers(request.headers);
+    if (conCsp) h.set("content-security-policy", csp); // de aquí saca Next el número para sus scripts
+    else h.delete("content-security-policy");
+    return NextResponse.next({ request: { headers: h } });
+  };
+  let response = seguir();
 
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -42,33 +81,36 @@ export async function proxy(request: NextRequest) {
       cookies: {
         getAll: () => request.cookies.getAll(),
         setAll: (toSet) => {
-          response = NextResponse.next({ request });
-          toSet.forEach(({ name, value, options }) =>
-            response.cookies.set(name, value, options),
-          );
+          // También en la petición: sin esto la página recibía la sesión vieja y volvía a
+          // renovarla con un token ya gastado, que es como Supabase cierra sesiones solas.
+          toSet.forEach(({ name, value }) => request.cookies.set(name, value));
+          response = seguir();
+          toSet.forEach(({ name, value, options }) => response.cookies.set(name, value, options));
         },
       },
     },
   );
 
   const { data: { user } } = await supabase.auth.getUser();
-
-  const path = request.nextUrl.pathname;
   const isPublic = PUBLIC_PATHS.some((p) => path === p || path.startsWith(`${p}/`));
 
+  /** Redirige sin perder las cookies de sesión que se hayan renovado en esta petición. */
+  const mandarA = (destino: string, next?: string) => {
+    const url = request.nextUrl.clone();
+    url.pathname = destino;
+    url.search = next ? `?next=${encodeURIComponent(next)}` : "";
+    const r = NextResponse.redirect(url);
+    response.cookies.getAll().forEach((c) => r.cookies.set(c));
+    return r;
+  };
+
   if (!user && !isPublic) {
-    const url = request.nextUrl.clone();
-    url.pathname = "/login";
-    url.searchParams.set("next", path);
-    return NextResponse.redirect(url);
+    if (path.startsWith("/api/")) return Response.json({ error: "No autorizado" }, { status: 401 });
+    return mandarA("/login", path);
   }
+  if (user && path === "/login") return mandarA("/inicio");
 
-  if (user && path === "/login") {
-    const url = request.nextUrl.clone();
-    url.pathname = "/inicio";
-    return NextResponse.redirect(url);
-  }
-
+  if (conCsp) response.headers.set("content-security-policy", csp);
   return response;
 }
 

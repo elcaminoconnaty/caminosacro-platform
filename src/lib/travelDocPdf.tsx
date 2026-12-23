@@ -14,6 +14,7 @@
  *   · la referencia de reserva de Pilgrim → comercial.quotes.pilgrim_ref
  * Este componente solo los dibuja.
  */
+import { hoyBogota } from "@/lib/fechas";
 import { Document, Page, Text, View, StyleSheet, Image } from "@react-pdf/renderer";
 import { C, SERIF, SERIF_BOLD, SANS, SANS_BOLD, PageHeader, PageFooter } from "@/lib/pdfChrome";
 
@@ -695,7 +696,7 @@ export function TravelDocPDF({ quote, nights, texts, services, coverImage, gener
         </View>
 
         <Text style={s.genStamp}>
-          {`Documentación generada el ${fechaLarga(generatedAt.toISOString().slice(0, 10))} · ${piePagina}`}
+          {`Documentación generada el ${fechaLarga(hoyBogota(generatedAt))} · ${piePagina}`}
         </Text>
       </Page>
     </Document>

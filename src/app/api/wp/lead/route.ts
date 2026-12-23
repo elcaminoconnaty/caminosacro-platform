@@ -1,3 +1,4 @@
+import { superaLimite } from "@/lib/seguridad/limite";
 import { z } from "zod";
 import { fechaSalida } from "@/lib/quotes/fechaSalida";
 import { enviarCorreoWebhook } from "@/lib/email/webhook";
@@ -54,17 +55,6 @@ const solicitudSchema = z.object({
 // Mismo techo laxo por IP que /api/wp/quote (el límite fino de 5/hora lo aplica
 // WordPress con sus transients). En memoria del proceso.
 const RATE_LIMIT = { max: 60, windowMs: 60 * 60 * 1000 };
-const hits = new Map<string, number[]>();
-
-function superaLimite(ip: string): boolean {
-  const ahora = Date.now();
-  const previos = (hits.get(ip) ?? []).filter((t) => ahora - t < RATE_LIMIT.windowMs);
-  previos.push(ahora);
-  hits.set(ip, previos);
-  if (hits.size > 5000) hits.clear();
-  return previos.length > RATE_LIMIT.max;
-}
-
 const ALOJAMIENTO: Record<string, string> = { pension: "Pensión", hotel: "Hotel" };
 
 /** "12 de mayo de 2027" sin depender de la zona horaria del servidor. */
@@ -95,7 +85,7 @@ export async function POST(request: Request) {
   }
   const datos = parsed.data;
   if (datos.honeypot) return Response.json({ ok: false, error: "validacion" }, { status: 422 });
-  if (superaLimite(datos.visitor_ip || "desconocida")) {
+  if (superaLimite(`lead:${datos.visitor_ip || "desconocida"}`, RATE_LIMIT)) {
     return Response.json({ ok: false, error: "limite" }, { status: 429 });
   }
 

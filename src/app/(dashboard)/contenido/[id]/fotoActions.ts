@@ -1,5 +1,6 @@
 "use server";
 
+import { exigirEquipo } from "@/lib/seguridad/equipo";
 import { createPublicSchemaClient } from "@/lib/supabase/server";
 import { mensajeError } from "@/lib/errors";
 import {
@@ -25,6 +26,7 @@ export async function registrarSubida(datos: {
   nombre: string;
   bytes: number;
 }) {
+  await exigirEquipo();
   const supabase = await createPublicSchemaClient();
   const { data, error } = await supabase
     .from("contenido_fotos")
@@ -52,6 +54,7 @@ export async function registrarSubida(datos: {
  * escribir y al llegar al final de la rejilla; nunca se traen las 177 de golpe.
  */
 export async function buscarFotosAccion(consulta: ConsultaFotos) {
+  await exigirEquipo();
   try {
     const pagina = await buscarFotos(consulta);
     return { ok: true as const, ...pagina };
@@ -64,6 +67,7 @@ export async function buscarFotosAccion(consulta: ConsultaFotos) {
 
 /** Los chips de ruta: salen de los `ruta_tag` reales de cada fuente, sin lista fija. */
 export async function rutasDeFotos(fuente: "banco" | "subida") {
+  await exigirEquipo();
   try {
     return { ok: true as const, rutas: await listarRutasDeFotos(fuente) };
   } catch (e) {

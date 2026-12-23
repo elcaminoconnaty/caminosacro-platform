@@ -1,5 +1,6 @@
 "use server";
 
+import { exigirEquipo } from "@/lib/seguridad/equipo";
 import { createPublicSchemaClient } from "@/lib/supabase/server";
 import { mensajeError } from "@/lib/errors";
 import { construirEncargoCopy, interpretarCopy } from "@/lib/contenido/copy";
@@ -9,6 +10,7 @@ import { refrescarDesdeCatalogo } from "@/lib/contenido/datos";
 import { encolar, consultarTrabajo, marcarConsumido, estadoDelWorker } from "@/lib/contenido/cola";
 
 export async function guardarCopyPieza(id: string, caption: string, hashtags: string) {
+  await exigirEquipo();
   const supabase = await createPublicSchemaClient();
   const { error } = await supabase.from("contenido_piezas").update({ caption, hashtags }).eq("id", id);
   if (error) return { error: mensajeError(error) };
@@ -17,6 +19,7 @@ export async function guardarCopyPieza(id: string, caption: string, hashtags: st
 
 /** El revisor de voz corre en el servidor para no duplicar la lista de frases prohibidas. */
 export async function revisarCopy(caption: string, hashtags: string) {
+  await exigirEquipo();
   return { ok: true as const, hallazgos: revisarVoz(caption, hashtags) };
 }
 
@@ -26,6 +29,7 @@ export async function revisarCopy(caption: string, hashtags: string) {
  * cabecera de la migración 0026.
  */
 export async function encargarCopy(id: string) {
+  await exigirEquipo();
   // Envuelto en try/catch a propósito: `refrescarDesdeCatalogo`, `construirEncargoCopy` y
   // `encolar` pueden lanzar (catálogo caído, cola sin migrar, etc.) y esta acción la llama
   // un botón del editor, no un `<form action>`. Si algo de esto lanza sin atraparse, React
@@ -67,6 +71,7 @@ export async function encargarCopy(id: string) {
 
 /** Pregunta si el encargo ya está. Si lo está, guarda el copy y lo devuelve revisado. */
 export async function recogerCopy(piezaId: string, trabajoId: number) {
+  await exigirEquipo();
   // Mismo motivo que en `encargarCopy`: esta acción la sondea un `setTimeout` en el
   // cliente, no un `<form>`; sin atrapar, un fallo de `consultarTrabajo` o
   // `interpretarCopy` tumbaría la pantalla en vez de mostrarse como aviso.

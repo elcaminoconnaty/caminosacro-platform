@@ -1,5 +1,8 @@
 "use server";
 
+import { sumarDias } from "@/lib/fechas";
+import { SOLO_PDF, leerArchivo } from "@/lib/seguridad/archivos";
+import { exigirEquipo } from "@/lib/seguridad/equipo";
 import { revalidatePath } from "next/cache";
 import { createCommercialClient } from "@/lib/supabase/server";
 import { mensajeError } from "@/lib/errors";
@@ -39,6 +42,7 @@ const MAX_PDF_BYTES = 20 * 1024 * 1024;
  * son las suyas, no las de la ruta genérica. Es el mismo criterio del PDF.
  */
 export async function prefillTravelNights(quoteId: string) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const { data: quote } = await supabase
     .from("quotes")
@@ -84,7 +88,7 @@ export async function prefillTravelNights(quoteId: string) {
     const sugerido = hotelParaLugar(ciudad, hoteles);
     return {
       day: s.day,
-      night_date: quote.start_date ? sumarDias(quote.start_date, i) : null,
+      night_date: quote.start_date ? sumarDias(String(quote.start_date).slice(0, 10), i) : null,
       stage_label:
         s.from_place && s.to_place && s.from_place !== s.to_place
           ? `${s.from_place} - ${s.to_place}`
@@ -100,12 +104,6 @@ export async function prefillTravelNights(quoteId: string) {
   });
 
   return { rows };
-}
-
-function sumarDias(isoDate: string, dias: number): string {
-  const d = new Date(`${isoDate.slice(0, 10)}T00:00:00`);
-  d.setDate(d.getDate() + dias);
-  return d.toISOString().slice(0, 10);
 }
 
 /** "1 Habitación individual" / "2 Habitaciones dobles", a partir de la modalidad vendida. */
@@ -138,7 +136,11 @@ export async function saveTravelNights(
     notes: string | null;
   }[],
 ) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
+  // Se guarda lo que había: si lo nuevo no entra, el viaje no se queda sin noches.
+  const { data: previas, error: leerErr } = await supabase.from("quote_hotels").select("*").eq("quote_id", quoteId);
+  if (leerErr) return { error: mensajeError(leerErr) };
   const { error: delErr } = await supabase.from("quote_hotels").delete().eq("quote_id", quoteId);
   if (delErr) return { error: mensajeError(delErr) };
 
@@ -158,7 +160,10 @@ export async function saveTravelNights(
       notes: r.notes || null,
     }));
     const { error: insErr } = await supabase.from("quote_hotels").insert(payload);
-    if (insErr) return { error: mensajeError(insErr) };
+    if (insErr) {
+      if (previas?.length) await supabase.from("quote_hotels").insert(previas);
+      return { error: mensajeError(insErr) };
+    }
   }
   revalidatePath(`/seguimiento/${quoteId}`);
   return { ok: true };
@@ -166,6 +171,7 @@ export async function saveTravelNights(
 
 /** Genera (o regenera) el Documento de Viaje con los servicios marcados. */
 export async function generateTravelDoc(quoteId: string, services: string[]) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const r = await renderAndStoreTravelDoc(supabase, quoteId, services);
   if (r.error) return { error: r.error };
@@ -182,6 +188,7 @@ export async function generateTravelDoc(quoteId: string, services: string[]) {
  * a veces "A47397", y rechazar el número real sería peor que aceptar uno raro.
  */
 export async function savePilgrimRef(quoteId: string, ref: string | null) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const limpio = (ref || "").trim() || null;
   const { error } = await supabase.from("quotes").update({ pilgrim_ref: limpio }).eq("id", quoteId);
@@ -192,6 +199,7 @@ export async function savePilgrimRef(quoteId: string, ref: string | null) {
 
 /** Guarda qué servicios lleva el viaje sin regenerar el PDF. */
 export async function saveTravelServices(quoteId: string, services: string[]) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const exp = await ensureTravelDoc(supabase, quoteId);
   if (exp.error) return { error: exp.error };
@@ -203,6 +211,7 @@ export async function saveTravelServices(quoteId: string, services: string[]) {
 
 /** Servicios propuestos a partir de los opcionales contratados, para el botón de sugerir. */
 export async function suggestTravelServices(quoteId: string) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const { data } = await supabase
     .from("quote_lines")
@@ -222,14 +231,14 @@ export async function suggestTravelServices(quoteId: string) {
  * poder volver a él o cambiar de opinión de un clic. Ver `src/lib/etiquetas/`.
  */
 export async function uploadTravelFile(quoteId: string, formData: FormData) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const tipo = String(formData.get("tipo") || "");
   if (tipo !== "seguro" && tipo !== "etiqueta") return { error: "Tipo de documento no válido." };
 
   const file = formData.get("file") as File | null;
-  if (!file || file.size === 0) return { error: "Sin archivo." };
-  if (file.type !== "application/pdf") return { error: "Solo PDFs." };
-  if (file.size > MAX_PDF_BYTES) return { error: "El PDF pesa más de 20 MB." };
+  const leido = await leerArchivo(file, SOLO_PDF, MAX_PDF_BYTES);
+  if (!leido.ok) return { error: leido.error };
 
   const { data: quote } = await supabase.from("quotes").select("code").eq("id", quoteId).maybeSingle();
   if (!quote) return { error: "Cotización no encontrada." };
@@ -237,7 +246,7 @@ export async function uploadTravelFile(quoteId: string, formData: FormData) {
   const exp = await ensureTravelDoc(supabase, quoteId);
   if (exp.error) return { error: exp.error };
 
-  const subido = Buffer.from(await file.arrayBuffer());
+  const subido = leido.archivo.buffer;
 
   if (tipo === "seguro") {
     const destino = rutaSeguroViaje(quote.code);
@@ -301,6 +310,7 @@ export async function uploadTravelFile(quoteId: string, formData: FormData) {
  * —normalmente porque algo se ve raro—, no una instrucción para todas las que vengan.
  */
 export async function cambiarLogoEtiqueta(quoteId: string, modoPedido: string) {
+  await exigirEquipo();
   if (modoPedido !== "marca" && modoPedido !== "sin-logo" && modoPedido !== "original") {
     return { error: "Opción no válida." };
   }
@@ -373,6 +383,7 @@ export async function cambiarLogoEtiqueta(quoteId: string, modoPedido: string) {
  * que es el único caso en que el detector puede haberse equivocado.
  */
 export async function dejarEtiquetaOriginal(quoteId: string) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const { data: doc } = await supabase
     .from("travel_docs")
@@ -452,6 +463,7 @@ async function borrarSiExiste(supabase: Awaited<ReturnType<typeof createCommerci
 }
 
 export async function removeTravelFile(quoteId: string, tipo: "seguro" | "etiqueta") {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const columna = tipo === "seguro" ? "insurance_pdf_path" : "luggage_tag_pdf_path";
   const { data: doc } = await supabase
@@ -478,6 +490,7 @@ export async function removeTravelFile(quoteId: string, tipo: "seguro" | "etique
 
 /** Crea el expediente y su enlace si aún no existen; devuelve el token. */
 export async function ensureTravelDocLink(quoteId: string) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const exp = await ensureTravelDoc(supabase, quoteId);
   if (exp.error) return { error: exp.error };
@@ -490,6 +503,7 @@ export async function ensureTravelDocLink(quoteId: string) {
  * funcionar es la URL que ya tiene el cliente.
  */
 export async function revokeTravelDocLink(quoteId: string) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const { error } = await supabase
     .from("travel_docs")
@@ -502,6 +516,7 @@ export async function revokeTravelDocLink(quoteId: string) {
 
 /** Reactiva el enlace con un token nuevo: el anterior queda muerto para siempre. */
 export async function rotateTravelDocToken(quoteId: string) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const exp = await ensureTravelDoc(supabase, quoteId);
   if (exp.error) return { error: exp.error };
@@ -523,6 +538,7 @@ export async function enviarCorreoDocumentacion(
   quoteId: string,
   mensaje: { subject: string; intro: string; destinatarios?: string[]; pruebaEmail?: string },
 ) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const r = await enviarCorreoDocumentacionViaje(supabase, quoteId, mensaje);
   // En modo prueba no se marca el expediente como enviado, así que no hay nada que refrescar.

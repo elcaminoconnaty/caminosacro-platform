@@ -1,5 +1,7 @@
 "use server";
 
+import { superaLimite } from "@/lib/seguridad/limite";
+import { ipDe } from "@/lib/seguridad/ip";
 import { headers } from "next/headers";
 import { z } from "zod";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -49,17 +51,6 @@ export type ResultadoCotizacion =
 // Límite por IP, en memoria del proceso. No es a prueba de balas (Railway puede
 // reiniciar o escalar), pero corta el abuso obvio sin meter dependencias nuevas.
 const RATE_LIMIT = { max: 5, windowMs: 60 * 60 * 1000 };
-const hits = new Map<string, number[]>();
-
-function superaLimite(ip: string): boolean {
-  const ahora = Date.now();
-  const previos = (hits.get(ip) ?? []).filter((t) => ahora - t < RATE_LIMIT.windowMs);
-  previos.push(ahora);
-  hits.set(ip, previos);
-  if (hits.size > 5000) hits.clear(); // techo de memoria
-  return previos.length > RATE_LIMIT.max;
-}
-
 export async function crearCotizacionPublica(entrada: SolicitudPublica): Promise<ResultadoCotizacion> {
   const parsed = solicitudSchema.safeParse(entrada);
   if (!parsed.success) {
@@ -69,8 +60,8 @@ export async function crearCotizacionPublica(entrada: SolicitudPublica): Promise
   if (datos.website) return { ok: false, error: "No pudimos procesar la solicitud." };
 
   const cabeceras = await headers();
-  const ip = (cabeceras.get("x-forwarded-for") ?? "desconocida").split(",")[0].trim();
-  if (superaLimite(ip)) {
+  const ip = ipDe(cabeceras) ?? "desconocida";
+  if (superaLimite(`cotizar:${ip}`, RATE_LIMIT)) {
     return {
       ok: false,
       error: "Ya generaste varias cotizaciones seguidas. Espera un momento o escríbenos por WhatsApp y te ayudamos.",

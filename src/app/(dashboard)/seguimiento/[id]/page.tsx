@@ -32,6 +32,7 @@ import ContractCard from "./ContractCard";
 import PilgrimEmailCard from "./PilgrimEmailCard";
 import WhatsAppCard from "./WhatsAppCard";
 import Plegable from "@/components/Plegable";
+import HistorialCambios from "./HistorialCambios";
 import EntregasCard, { type EntregaVista } from "./EntregasCard";
 import type { ContractRow, TravelerRow } from "./contractActions";
 import type { FirmanteFila } from "./ContractCard";
@@ -844,6 +845,10 @@ export default async function QuoteDetail({ params }: { params: Promise<{ id: st
           </Plegable>
         </div>
       </Paso>
+
+      <Plegable seccion="historial-cambios" titulo="el historial de cambios" abiertoInicial={false}>
+        <HistorialCambios quoteId={id} />
+      </Plegable>
     </div>
   );
 }

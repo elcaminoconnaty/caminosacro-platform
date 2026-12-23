@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { hoyBogota } from "@/lib/fechas";
 
 /**
  * Campo "comprobante" de los formularios de pago (cliente y Pilgrim). Manda el archivo en
@@ -23,7 +24,7 @@ export default function ComprobanteField({ tiene }: { tiene: boolean }) {
       if (!img || !fileRef.current) return;
       e.preventDefault();
       const ext = img.type.split("/")[1] || "png";
-      const nombrado = new File([img], `comprobante-${new Date().toISOString().slice(0, 10)}.${ext}`, { type: img.type });
+      const nombrado = new File([img], `comprobante-${hoyBogota()}.${ext}`, { type: img.type });
       const dt = new DataTransfer();
       dt.items.add(nombrado);
       fileRef.current.files = dt.files;

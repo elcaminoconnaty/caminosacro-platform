@@ -1,5 +1,6 @@
 "use server";
 
+import { exigirEquipo } from "@/lib/seguridad/equipo";
 import { revalidatePath } from "next/cache";
 import { createPublicSchemaClient, createCommercialClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -21,6 +22,7 @@ function revalidar(id: string) {
  * cadencia, la hora por defecto, y los días ya ocupados para avisar si se elige uno.
  */
 export async function propuestaProgramacion() {
+  await exigirEquipo();
   try {
     const [pref, ocupados] = await Promise.all([leerProgramacion(), listarOcupados()]);
     const dias = diasOcupados(ocupados);
@@ -41,6 +43,7 @@ export async function propuestaProgramacion() {
  * y sin cambios desde entonces (`export_hash`); el botón del editor exporta justo antes.
  */
 export async function programarPieza(id: string, fecha: string, hora: string) {
+  await exigirEquipo();
   const instante = aInstante(fecha, hora);
   if (!instante) return { error: "La fecha o la hora no tienen sentido." };
   // Un minuto de margen: "ahora mismo" desde el diálogo no debe rebotar por segundos.
@@ -76,6 +79,7 @@ export async function programarPieza(id: string, fecha: string, hora: string) {
 
 /** Saca la pieza de la cola y la deja en "listo". Solo si todavía no se tomó. */
 export async function desprogramarPieza(id: string) {
+  await exigirEquipo();
   const supabase = await createPublicSchemaClient();
   const { data, error } = await supabase
     .from("contenido_piezas")
@@ -95,6 +99,7 @@ export async function desprogramarPieza(id: string) {
  * este botón es probar el flujo entero. Tarda lo que tarde Instagram (10–60 s).
  */
 export async function publicarAhora(id: string) {
+  await exigirEquipo();
   const supabase = await createPublicSchemaClient();
   const { data: p, error } = await supabase.from("contenido_piezas").select(CAMPOS).eq("id", id).maybeSingle();
   if (error) return { error: mensajeError(error) };
@@ -134,6 +139,7 @@ export async function publicarAhora(id: string) {
 
 /** Guarda la hora por defecto y la cadencia del calendario. */
 export async function guardarProgramacion(hora: string, cadencia: string) {
+  await exigirEquipo();
   if (!/^\d{2}:\d{2}$/.test(hora) || Number(hora.slice(0, 2)) > 23 || Number(hora.slice(3)) > 59) {
     return { error: "La hora no tiene sentido." };
   }

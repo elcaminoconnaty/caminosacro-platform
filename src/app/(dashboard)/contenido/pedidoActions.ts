@@ -1,5 +1,6 @@
 "use server";
 
+import { exigirEquipo } from "@/lib/seguridad/equipo";
 import { revalidatePath } from "next/cache";
 import { createPublicSchemaClient } from "@/lib/supabase/server";
 import { mensajeError } from "@/lib/errors";
@@ -27,6 +28,7 @@ import {
  * React tumba TODA la pantalla de `/contenido` con un "This page couldn't load".
  */
 export async function encargarPedido(textoCrudo: string, cantidadCruda: string, tipoCrudo: string) {
+  await exigirEquipo();
   try {
     const texto = textoCrudo.trim().slice(0, MAX_LARGO_PEDIDO);
     if (!texto) return { error: "Escribe qué post quieres antes de pedirlo." };
@@ -54,6 +56,7 @@ export async function encargarPedido(textoCrudo: string, cantidadCruda: string, 
  * tarjeta no podría decir de qué salió.
  */
 export async function recogerPedido(trabajoId: number, texto: string, tipoCrudo: string) {
+  await exigirEquipo();
   // Mismo motivo que en `encargarPedido`: esto lo sondea un `setTimeout` del cliente.
   try {
     const tipo: TipoPedidoId = esTipoPedido(tipoCrudo) ? tipoCrudo : "auto";

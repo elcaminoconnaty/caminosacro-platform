@@ -358,8 +358,8 @@ export function buildCronograma(totalEur: number, numCuotas: number, startDate: 
   let limite = startDate ? sumarDias(startDate, -60) : sumarDias(hoy, 30 * (n - 1));
   if (limite < hoy) limite = hoy;
 
-  const t0 = new Date(hoy + "T00:00:00").getTime();
-  const t1 = new Date(limite + "T00:00:00").getTime();
+  const t0 = Date.parse(`${hoy}T00:00:00Z`);
+  const t1 = Date.parse(`${limite}T00:00:00Z`);
   const paso = n > 1 ? (t1 - t0) / (n - 1) : 0;
 
   const base = Math.floor((totalEur / n) * 100) / 100;

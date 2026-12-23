@@ -1,3 +1,4 @@
+import { sinAcceso } from "@/lib/seguridad/equipo";
 import { createPublicSchemaClient } from "@/lib/supabase/server";
 import { renderSlide } from "@/lib/contenido/render";
 import { leerSlides } from "@/lib/contenido/tipos";
@@ -27,6 +28,8 @@ export async function GET(
   request: Request,
   { params }: { params: Promise<{ id: string; slide: string }> },
 ) {
+  const no = await sinAcceso();
+  if (no) return no;
   const { id, slide: slideParam } = await params;
   const url = new URL(request.url);
   const escala = Number(url.searchParams.get("escala")) || 1;

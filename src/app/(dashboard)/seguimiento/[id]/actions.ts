@@ -1,5 +1,8 @@
 "use server";
 
+import { documentoFirmable } from "@/lib/seguridad/rutas";
+import { COMPROBANTE, SOLO_PDF, leerArchivo, type ArchivoLeido } from "@/lib/seguridad/archivos";
+import { exigirEquipo } from "@/lib/seguridad/equipo";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { createCommercialClient } from "@/lib/supabase/server";
@@ -115,6 +118,7 @@ function regenerarPdfDespues(supabase: Awaited<ReturnType<typeof createCommercia
 }
 
 export async function updateQuote(id: string, formData: FormData) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   // Cómo está ahora, para saber después si de verdad cambió algo (ver más abajo).
   const { data: antesRaw, error: leerErr } = await supabase
@@ -273,6 +277,7 @@ export async function updateQuote(id: string, formData: FormData) {
  * los opcionales uno por uno. El detalle de qué se copia y qué no está en `duplicar.ts`.
  */
 export async function duplicateQuote(id: string) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const r = await duplicarCotizacion(supabase, id);
   if (!r.ok) return { error: r.error };
@@ -282,6 +287,7 @@ export async function duplicateQuote(id: string) {
 }
 
 export async function updateQuoteStatus(id: string, status: string) {
+  await exigirEquipo();
   if (!isQuoteStatus(status)) return { error: "Estado inválido" };
   const supabase = await createCommercialClient();
   const { error } = await supabase.from("quotes").update({ status }).eq("id", id);
@@ -313,6 +319,7 @@ export async function updateQuoteStatus(id: string, status: string) {
  * hay debajo de un error irreversible.
  */
 export async function deleteQuote(id: string) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
 
   const [firmadosR, clienteR, proveedorR] = await Promise.all([
@@ -368,6 +375,7 @@ export async function deleteQuote(id: string) {
 }
 
 export async function toggleQuoteOptional(quoteId: string, optionalId: string, on: boolean, peopleHint?: number | null) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const r = await alternarOpcional(supabase, quoteId, optionalId, on, peopleHint);
   if (r.error) return { error: r.error };
@@ -384,6 +392,7 @@ export async function toggleQuoteOptional(quoteId: string, optionalId: string, o
  * cualquier otro opcional. Ver la cabecera del bloque en @/lib/quotes/optionals.
  */
 export async function addCustomOptional(quoteId: string, datos: OpcionalLibre) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const r = await agregarOpcionalLibre(supabase, quoteId, datos);
   if (r.error) return { error: r.error };
@@ -395,6 +404,7 @@ export async function addCustomOptional(quoteId: string, datos: OpcionalLibre) {
 }
 
 export async function updateCustomOptional(quoteId: string, lineId: string, datos: OpcionalLibre) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const r = await editarOpcionalLibre(supabase, quoteId, lineId, datos);
   if (r.error) return { error: r.error };
@@ -406,6 +416,7 @@ export async function updateCustomOptional(quoteId: string, lineId: string, dato
 }
 
 export async function deleteCustomOptional(quoteId: string, lineId: string) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const r = await eliminarOpcionalLibre(supabase, quoteId, lineId);
   if (r.error) return { error: r.error };
@@ -417,6 +428,7 @@ export async function deleteCustomOptional(quoteId: string, lineId: string) {
 }
 
 export async function updateQuoteLineQuantity(quoteId: string, lineId: string, quantity: number) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const r = await cambiarCantidadOpcional(supabase, quoteId, lineId, quantity);
   if (r.error) return { error: r.error };
@@ -436,15 +448,13 @@ export async function updateQuoteLineQuantity(quoteId: string, lineId: string, q
 
 // Por debajo del bodySizeLimit de las server actions (15 MB en next.config.ts).
 const COMPROBANTE_MAX_BYTES = 10 * 1024 * 1024;
+type Comprobante = ArchivoLeido & { nombre: string };
 
-function comprobanteDe(formData: FormData): File | null | { error: string } {
+async function comprobanteDe(formData: FormData): Promise<Comprobante | null | { error: string }> {
   const file = formData.get("comprobante") as File | null;
   if (!file || typeof file === "string" || file.size === 0) return null;
-  if (file.size > COMPROBANTE_MAX_BYTES) return { error: `El comprobante "${file.name}" pesa más de 10 MB.` };
-  if (!file.type.startsWith("image/") && file.type !== "application/pdf") {
-    return { error: "El comprobante tiene que ser una imagen (pantallazo) o un PDF." };
-  }
-  return file;
+  const r = await leerArchivo(file, COMPROBANTE, COMPROBANTE_MAX_BYTES);
+  return r.ok ? { ...r.archivo, nombre: file.name || `comprobante.${r.archivo.ext}` } : { error: `Comprobante: ${r.error}` };
 }
 
 /** Sube el comprobante y devuelve su ruta con bucket, lista para guardar en la BD. */
@@ -452,15 +462,15 @@ async function subirComprobante(
   supabase: Awaited<ReturnType<typeof createCommercialClient>>,
   quoteId: string,
   de: "pilgrim" | "cliente",
-  file: File,
+  archivo: Comprobante,
 ): Promise<{ path: string } | { error: string }> {
   const { data: quote } = await supabase.from("quotes").select("code").eq("id", quoteId).maybeSingle();
   if (!quote) return { error: "Cotización no encontrada." };
-  const destino = rutaComprobantePago(quote.code, de, file.name || "comprobante.png");
+  const destino = rutaComprobantePago(quote.code, de, archivo.nombre);
   const { error } = await supabase.storage
     .from("comercial-docs")
-    .upload(sinBucket(destino), Buffer.from(await file.arrayBuffer()), {
-      contentType: file.type || "application/octet-stream",
+    .upload(sinBucket(destino), archivo.buffer, {
+      contentType: archivo.mime,
       upsert: false,
     });
   if (error) return { error: mensajeError(error) };
@@ -483,6 +493,7 @@ function importePilgrim(formData: FormData): { eur: number } | { error: string }
 }
 
 export async function addClientPayment(id: string, formData: FormData) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const amount = num(formData.get("amount"));
   if (amount == null) return { error: "El importe no se entiende como número. Escríbelo así: 1250.50" };
@@ -497,7 +508,7 @@ export async function addClientPayment(id: string, formData: FormData) {
   if (!cuentas.ok) return { error: cuentas.error };
   const amountEur = cuentas.amountEur;
 
-  const file = comprobanteDe(formData);
+  const file = await comprobanteDe(formData);
   if (file && "error" in file) return { error: file.error };
   let proof_path: string | null = null;
   if (file) {
@@ -531,6 +542,7 @@ export async function addClientPayment(id: string, formData: FormData) {
 }
 
 export async function updateClientPayment(quoteId: string, paymentId: string, formData: FormData) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const amount = num(formData.get("amount"));
   if (amount == null) return { error: "El importe no se entiende como número. Escríbelo así: 1250.50" };
@@ -543,7 +555,7 @@ export async function updateClientPayment(quoteId: string, paymentId: string, fo
   if (!cuentas.ok) return { error: cuentas.error };
   const amountEur = cuentas.amountEur;
 
-  const file = comprobanteDe(formData);
+  const file = await comprobanteDe(formData);
   if (file && "error" in file) return { error: file.error };
   const quitar = formData.get("quitar_comprobante") === "1";
   // Si la columna aún no existe (0057 sin correr), esto da null y no pasa nada.
@@ -593,6 +605,7 @@ export async function updateClientPayment(quoteId: string, paymentId: string, fo
 }
 
 export async function deleteClientPayment(quoteId: string, paymentId: string) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const { data: pago } = await supabase
     .from("client_payments")
@@ -620,6 +633,7 @@ export async function deleteClientPayment(quoteId: string, paymentId: string) {
 
 // Genera (o regenera) el recibo PDF de un pago del cliente y lo deja en Storage.
 export async function generateClientReceipt(quoteId: string, paymentId: string) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const [{ data: quote }, { data: payments }] = await Promise.all([
     supabase
@@ -720,10 +734,11 @@ export async function generateClientReceipt(quoteId: string, paymentId: string) 
 // ver `comprobanteDe` y `subirComprobante` más arriba.
 
 export async function addProviderPayment(id: string, formData: FormData) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const importe = importePilgrim(formData);
   if ("error" in importe) return { error: importe.error };
-  const file = comprobanteDe(formData);
+  const file = await comprobanteDe(formData);
   if (file && "error" in file) return { error: file.error };
 
   let receipt_path: string | null = null;
@@ -752,10 +767,11 @@ export async function addProviderPayment(id: string, formData: FormData) {
 }
 
 export async function updateProviderPayment(quoteId: string, paymentId: string, formData: FormData) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const importe = importePilgrim(formData);
   if ("error" in importe) return { error: importe.error };
-  const file = comprobanteDe(formData);
+  const file = await comprobanteDe(formData);
   if (file && "error" in file) return { error: file.error };
 
   const { data: antes } = await supabase
@@ -801,6 +817,7 @@ export async function updateProviderPayment(quoteId: string, paymentId: string, 
 }
 
 export async function deleteProviderPayment(quoteId: string, paymentId: string) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const { data: pago } = await supabase
     .from("provider_payments")
@@ -816,6 +833,7 @@ export async function deleteProviderPayment(quoteId: string, paymentId: string) 
 }
 
 export async function getQuotePdfUrl(quoteId: string) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const { data: q } = await supabase.from("quotes").select("pdf_path").eq("id", quoteId).maybeSingle();
   if (!q?.pdf_path) return { url: null };
@@ -831,18 +849,20 @@ export async function getQuotePdfUrl(quoteId: string) {
  * archivo con ese nombre en vez de abrirlo en el navegador.
  */
 export async function getSignedUrl(storagePath: string, opts?: { download?: string }) {
+  await exigirEquipo();
   if (!storagePath) return { url: null };
   const supabase = await createCommercialClient();
-  const [bucket, ...rest] = storagePath.split("/");
-  const filePath = rest.join("/");
+  const doc = documentoFirmable(storagePath);
+  if (!doc) return { error: "Ese archivo no se puede abrir desde aquí." };
   const { data, error } = await supabase.storage
-    .from(bucket)
-    .createSignedUrl(filePath, 60 * 10, opts?.download ? { download: opts.download } : undefined);
+    .from(doc.bucket)
+    .createSignedUrl(doc.archivo, 60 * 10, opts?.download ? { download: opts.download } : undefined);
   if (error) return { error: mensajeError(error) };
   return { url: data.signedUrl };
 }
 
 export async function generateQuotePdf(quoteId: string) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const result = await renderAndStoreQuotePdf(supabase, quoteId);
   if (result.ok) revalidatePath(`/seguimiento/${quoteId}`);
@@ -870,6 +890,7 @@ export async function enviarCorreoCotizacion(
   quoteId: string,
   mensaje: { subject: string; body: string; pruebaEmail?: string },
 ): Promise<{ ok?: true; email?: string; error?: string }> {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const r = await enviarCorreoCliente(supabase, quoteId, mensaje);
   if (r.ok && !mensaje.pruebaEmail?.trim()) revalidatePath(`/seguimiento/${quoteId}`);
@@ -890,6 +911,7 @@ export async function enviarCorreoPilgrim(
   quoteId: string,
   mensaje: { subject: string; body: string; pruebaEmail?: string | null },
 ): Promise<{ ok?: true; email?: string; adjuntos?: number; confirmado?: boolean; enHilo?: boolean; error?: string }> {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const r = await enviarCorreoAPilgrim(supabase, quoteId, mensaje);
   // En prueba no se marca el expediente, así que tampoco hay nada que revalidar.
@@ -904,6 +926,7 @@ export async function enviarCorreoPilgrim(
 
 /** Los hilos del buzón con Pilgrim, primero los que nombran el código o al cliente. */
 export async function buscarHilosPilgrim(quoteId: string) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const [{ data: q }, ajustes] = await Promise.all([
     supabase.from("quotes").select("code,client_name").eq("id", quoteId).maybeSingle(),
@@ -919,6 +942,7 @@ export async function enlazarHiloPilgrim(
   quoteId: string,
   hilo: { threadId: string; messageId: string; subject: string },
 ) {
+  await exigirEquipo();
   if (!hilo.threadId || !hilo.messageId) return { error: "Elige un hilo." };
   const supabase = await createCommercialClient();
   const { error } = await supabase
@@ -936,6 +960,7 @@ export async function enlazarHiloPilgrim(
 }
 
 export async function desenlazarHiloPilgrim(quoteId: string) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const { error } = await supabase
     .from("quotes")
@@ -955,11 +980,11 @@ export async function desenlazarHiloPilgrim(quoteId: string) {
 // PDF ya generados siguen ahí y el borrado de una cotización sigue limpiándolos.
 
 export async function uploadQuotePdf(quoteId: string, formData: FormData) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const file = formData.get("file") as File | null;
-  if (!file || file.size === 0) return { error: "Sin archivo" };
-  if (file.type !== "application/pdf") return { error: "Solo PDFs" };
-  if (file.size > 20 * 1024 * 1024) return { error: "PDF demasiado grande (>20MB)" };
+  const leido = await leerArchivo(file, SOLO_PDF, 20 * 1024 * 1024);
+  if (!leido.ok) return { error: leido.error };
 
   const { data: q } = await supabase
     .from("quotes")
@@ -970,11 +995,7 @@ export async function uploadQuotePdf(quoteId: string, formData: FormData) {
 
   const pdfPath = rutaCotizacion(q.code, q.client_name, q.route_name);
 
-  if (q.pdf_path && q.pdf_path !== pdfPath) {
-    await removeStoragePath(supabase, q.pdf_path);
-  }
-
-  const buffer = await file.arrayBuffer();
+  const { buffer } = leido.archivo;
   const { error: upErr } = await supabase.storage
     .from("comercial-quotes")
     .upload(sinBucket(pdfPath), buffer, { contentType: "application/pdf", upsert: true, cacheControl: "no-cache" });
@@ -982,6 +1003,8 @@ export async function uploadQuotePdf(quoteId: string, formData: FormData) {
 
   const { error: dbErr } = await supabase.from("quotes").update({ pdf_path: pdfPath }).eq("id", quoteId);
   if (dbErr) return { error: mensajeError(dbErr) };
+  // El anterior se borra al final: si algo falla antes, la cotización conserva su PDF.
+  if (q.pdf_path && q.pdf_path !== pdfPath) await removeStoragePath(supabase, q.pdf_path);
 
   revalidatePath(`/seguimiento/${quoteId}`);
   return { ok: true };
@@ -997,7 +1020,13 @@ export async function uploadQuotePdf(quoteId: string, formData: FormData) {
 // cálculo. Filtrar de más obligaría a renombrar archivos para poder guardarlos.
 const PILGRIM_MAX_BYTES = 20 * 1024 * 1024;
 
+/** Un HTML o un SVG guardado como tal se ejecutaría al abrirlo: esos se guardan como descarga. */
+function mimeSeguro(tipo: string): string {
+  return !tipo || /html|xml|svg|javascript/i.test(tipo) ? "application/octet-stream" : tipo;
+}
+
 export async function subirDocumentoPilgrim(quoteId: string, formData: FormData) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const file = formData.get("file") as File | null;
   if (!file || file.size === 0) return { error: "Sin archivo." };
@@ -1011,7 +1040,7 @@ export async function subirDocumentoPilgrim(quoteId: string, formData: FormData)
   const { error: upErr } = await supabase.storage
     .from("comercial-docs")
     .upload(sinBucket(destino), buf, {
-      contentType: file.type || "application/octet-stream",
+      contentType: mimeSeguro(file.type),
       upsert: false,
     });
   if (upErr) return { error: mensajeError(upErr) };
@@ -1040,6 +1069,7 @@ export async function editarDocumentoPilgrim(
   fileId: string,
   campos: { name?: string; kind?: string | null; notes?: string | null },
 ) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const parche: Record<string, string | null> = {};
   if (campos.name !== undefined) {
@@ -1057,6 +1087,7 @@ export async function editarDocumentoPilgrim(
 }
 
 export async function eliminarDocumentoPilgrim(quoteId: string, fileId: string) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const { data: f } = await supabase
     .from("quote_pilgrim_files")
@@ -1089,6 +1120,7 @@ export async function eliminarDocumentoPilgrim(quoteId: string, fileId: string) 
  * en «Datos de la cotización» (es lo mismo que pasa con una ruta sin tarifas del año).
  */
 export async function guardarItinerarioCotizacion(quoteId: string, etapas: EtapaItinerario[]) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const caminadas = etapasCaminadas(etapas);
   if (caminadas.length === 0) {
@@ -1141,6 +1173,7 @@ export async function guardarItinerarioCotizacion(quoteId: string, etapas: Etapa
  * Reemplaza la lista entera; vacía = se borra la clave y las demás condiciones se conservan.
  */
 export async function guardarOpcionalesExtra(quoteId: string, items: OpcionalExtra[]) {
+  await exigirEquipo();
   const limpios = opcionalesExtraDe({ opcionales_extra: items });
   if (limpios.length > MAX_OPCIONALES_EXTRA) return { error: `Máximo ${MAX_OPCIONALES_EXTRA} servicios.` };
   if (limpios.some((o) => o.precio < 0)) return { error: "El precio no puede ser negativo." };
@@ -1165,6 +1198,7 @@ export async function guardarOpcionalesExtra(quoteId: string, items: OpcionalExt
  * fin. La fecha de fin se corre por la diferencia, así una fecha puesta a mano se respeta.
  */
 export async function guardarNochesIncluidas(quoteId: string, noches: number) {
+  await exigirEquipo();
   const n = Math.max(0, Math.min(14, Math.round(Number(noches) || 0)));
   const supabase = await createCommercialClient();
   const { data: quote } = await supabase
@@ -1202,6 +1236,7 @@ export async function guardarNochesIncluidas(quoteId: string, noches: number) {
  * sabe que esta cotización no pactó nada distinto.
  */
 export async function usarItinerarioDelCatalogo(quoteId: string) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const { data: quote } = await supabase
     .from("quotes")
@@ -1236,6 +1271,7 @@ export async function usarItinerarioDelCatalogo(quoteId: string) {
  * abrir el enlace queda congelado en este momento y ya no cambia si luego se regenera.
  */
 export async function registrarEntregaWhatsApp(quoteId: string, telefono: string) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const entrega = await congelarEntrega(supabase, quoteId, {
     canal: "whatsapp",

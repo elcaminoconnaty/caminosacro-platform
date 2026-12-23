@@ -1,3 +1,4 @@
+import { miembroDelEquipo } from "@/lib/seguridad/equipo";
 import { createCommercialClient } from "@/lib/supabase/server";
 import { preguntar, MODELO, type EventoAsistente, type Turno, type Uso } from "@/lib/asistente/agente";
 
@@ -15,7 +16,7 @@ export const maxDuration = 300;
  */
 export async function POST(request: Request) {
   const supabase = await createCommercialClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await miembroDelEquipo();
   if (!user) return new Response("No autorizado", { status: 401 });
 
   const body = await request.json().catch(() => null);
