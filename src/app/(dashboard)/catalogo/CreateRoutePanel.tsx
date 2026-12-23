@@ -1,11 +1,10 @@
 "use client";
 
+import { eur } from "@/lib/format";
 import { useState, useTransition } from "react";
 import { Save, X } from "lucide-react";
 import { createRoute, type NewRoutePrice } from "./actions";
 
-const eur = (n: number) =>
-  new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR", maximumFractionDigits: 0 }).format(n);
 
 const MODALITIES = [
   { slug: "pension_doble", label: "Pensión doble" },
@@ -150,7 +149,7 @@ export default function CreateRoutePanel({ families, onClose, year }: { families
 
       {/* Precios por modalidad con margen en vivo */}
       <div>
-        <p className="text-xs text-muted mb-2">Precios por modalidad — dejá en blanco las que no apliquen. El margen se calcula solo.</p>
+        <p className="text-xs text-muted mb-2">Precios por modalidad — deja en blanco las que no apliquen. El margen se calcula solo.</p>
         <div className="bg-white border border-border rounded-lg overflow-hidden">
           <table className="w-full text-sm">
             <thead className="bg-taupe/30 text-muted text-xs uppercase tracking-wider">

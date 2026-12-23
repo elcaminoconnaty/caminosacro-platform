@@ -1,3 +1,4 @@
+import { miembroDelEquipo } from "@/lib/seguridad/equipo";
 import { createCommercialClient } from "@/lib/supabase/server";
 import { enviarCorreo, vencida, type PropuestaCorreo } from "@/lib/asistente/acciones";
 import type { Uso } from "@/lib/asistente/agente";
@@ -18,7 +19,7 @@ const enCurso = new Set<string>();
  */
 export async function POST(request: Request) {
   const supabase = await createCommercialClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await miembroDelEquipo();
   if (!user) return Response.json({ error: "No autorizado" }, { status: 401 });
 
   const b = (await request.json().catch(() => null)) as { mensajeId?: string; propuestaId?: string; decision?: string; cuerpo?: string } | null;

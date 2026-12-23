@@ -481,7 +481,7 @@ export default function SelectorFoto({
                       Subiendo {subiendo.hechas} de {subiendo.total}…
                     </p>
                   )}
-                  {aviso && <p className="text-xs text-dorado-oscuro leading-snug">{aviso}</p>}
+                  {aviso && <p className="text-xs text-dorado-texto leading-snug">{aviso}</p>}
                 </div>
               )}
 
@@ -568,7 +568,7 @@ export default function SelectorFoto({
                   </div>
 
                   {errorBusqueda && (
-                    <p className="text-[11px] text-dorado-oscuro leading-snug">
+                    <p className="text-[11px] text-dorado-texto leading-snug">
                       No se pudo buscar: {errorBusqueda}. Se muestra la lista sin filtrar
                       mientras tanto.
                     </p>

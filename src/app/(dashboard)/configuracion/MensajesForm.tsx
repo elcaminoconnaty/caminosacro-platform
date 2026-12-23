@@ -85,7 +85,7 @@ export default function MensajesForm({ guardados }: { guardados: MensajesGuardad
         </div>
         <div className="flex items-center gap-3">
           {cambiados > 0 && (
-            <span className="text-[10px] px-2 py-0.5 rounded-full bg-dorado-oscuro/15 text-dorado-oscuro font-semibold">
+            <span className="text-[10px] px-2 py-0.5 rounded-full bg-dorado-oscuro/15 text-dorado-texto font-semibold">
               {cambiados} {cambiados === 1 ? "texto cambiado" : "textos cambiados"}
             </span>
           )}

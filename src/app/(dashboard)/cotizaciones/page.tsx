@@ -17,7 +17,7 @@ export default function CotizacionesIndex() {
       </header>
 
       <div className="bg-bg-card border border-border rounded-xl p-8 text-center text-muted text-sm">
-        El listado completo vive en <Link href="/seguimiento" className="text-bosque underline">Seguimiento</Link>. Aquí solo arrancás una nueva cotización.
+        El listado completo vive en <Link href="/seguimiento" className="text-bosque underline">Seguimiento</Link>. Aquí solo arrancas una nueva cotización.
       </div>
     </div>
   );

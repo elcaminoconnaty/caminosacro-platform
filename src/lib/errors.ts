@@ -27,8 +27,8 @@ const PG_CODE_MESSAGES: Record<string, string> = {
   "23514": "Alguno de los datos no cumple las reglas de validación.",
   "22001": "Un valor es demasiado largo para el campo.",
   "22007": "Una fecha tiene un formato incorrecto.",
-  "42501": "No tenés permisos para realizar esta acción.",
-  PGRST301: "Tu sesión expiró. Volvé a iniciar sesión.",
+  "42501": "No tienes permisos para realizar esta acción.",
+  PGRST301: "Tu sesión expiró. Vuelve a iniciar sesión.",
 };
 
 /**
@@ -38,7 +38,7 @@ const PG_CODE_MESSAGES: Record<string, string> = {
  */
 export function mensajeError(
   error: AnyError,
-  fallback = "Ocurrió un error inesperado. Intentá de nuevo en unos minutos."
+  fallback = "Ocurrió un error inesperado. Inténtalo de nuevo en unos minutos."
 ): string {
   if (!error) return fallback;
 
@@ -59,9 +59,9 @@ export function mensajeError(
   if (lower.includes("invalid login credentials"))
     return "Correo o contraseña incorrectos.";
   if (lower.includes("email not confirmed"))
-    return "Tenés que confirmar tu correo antes de iniciar sesión.";
+    return "Tienes que confirmar tu correo antes de iniciar sesión.";
   if (lower.includes("jwt") && lower.includes("expired"))
-    return "Tu sesión expiró. Volvé a iniciar sesión.";
+    return "Tu sesión expiró. Vuelve a iniciar sesión.";
 
   // 4) Si el error ya viene en español (sin jerga técnica), mostrarlo tal cual.
   if (raw && !/violates|constraint|relation|null value|syntax|duplicate key/i.test(raw)) {

@@ -32,16 +32,20 @@ import ContractCard from "./ContractCard";
 import PilgrimEmailCard from "./PilgrimEmailCard";
 import WhatsAppCard from "./WhatsAppCard";
 import Plegable from "@/components/Plegable";
+import HistorialCambios from "./HistorialCambios";
 import EntregasCard, { type EntregaVista } from "./EntregasCard";
 import type { ContractRow, TravelerRow } from "./contractActions";
 import type { FirmanteFila } from "./ContractCard";
 import { buildDefaultVariables, getFirmantes } from "@/lib/contracts/render";
 import { armarCorreoPilgrim, getPilgrimSettings } from "@/lib/quotes/pilgrimEmail";
-import { habitacionesDeCotizacion, mensajeWhatsAppCotizacion, nombrePila } from "@/lib/quotes/mensajeWhatsApp";
+import { habitacionesDeCotizacion, mensajeWhatsAppCotizacion } from "@/lib/quotes/mensajeWhatsApp";
 import { getTravelDocTexts } from "@/lib/travelDocs/texts";
 import { getMensajes } from "@/lib/mensajes/settings";
 import { asegurarShareCode, urlCorta } from "@/lib/quotes/shareLink";
 import { entregasDe } from "@/lib/quotes/entregas";
+import { huellaCotizacion } from "@/lib/quotes/huella";
+import { cobradoEur } from "@/lib/quotes/estadoCobro";
+import { sumar } from "@/lib/numeros";
 
 function basename(p: string | null): string | null {
   if (!p) return null;
@@ -70,13 +74,12 @@ function buildTemplateVars(
 ): Record<string, string | number | null | undefined> {
   const trm = trmRow?.eur_cop || 0;
   const totalCop = trm > 0 ? Math.round(total * trm) : null;
-  const fmtEur = (n: number) =>
-    new Intl.NumberFormat("es-ES", { maximumFractionDigits: 0 }).format(n) + " €";
+  const fmtEur = eur;
   const fmtCop = (n: number) =>
     new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 }).format(n);
   const fechaLarga = (d: unknown) =>
     d
-      ? new Intl.DateTimeFormat("es-CO", { day: "numeric", month: "long", year: "numeric" }).format(new Date(String(d)))
+      ? new Intl.DateTimeFormat("es-CO", { day: "numeric", month: "long", year: "numeric" }).format(new Date(`${String(d).slice(0, 10)}T00:00:00`))
       : "";
 
   const fullName = String(quote.client_name || "").trim();
@@ -146,11 +149,11 @@ export default async function QuoteDetail({ params }: { params: Promise<{ id: st
   const { id } = await params;
   const supabase = await createCommercialClient();
   const [
-    { data: quote },
+    { data: quote, error: quoteError },
     { data: routes },
     { data: pricing },
-    { data: cps },
-    { data: pps },
+    { data: cps, error: cpsError },
+    { data: pps, error: ppsError },
     { data: emailTpl },
     { data: optsCatalog },
     { data: quoteLines },
@@ -246,6 +249,10 @@ export default async function QuoteDetail({ params }: { params: Promise<{ id: st
   ]);
   const seasonConfig = ((seasonSetting?.value as SeasonSupplements | null) ?? DEFAULT_SEASON_SUPPLEMENTS);
 
+  // Con una consulta de dinero caída, «no ha pagado» y «no pude leerlo» se ven iguales. Se
+  // enseña el error en vez de un saldo inventado (lo recoge error.tsx, con botón de reintentar).
+  const falloDinero = quoteError ?? cpsError ?? ppsError;
+  if (falloDinero && falloDinero.code !== "22P02") throw new Error("No se pudo leer el dinero de esta cotización.");
   if (!quote) notFound();
 
   // Todo lo que sigue depende solo de la cotización ya leída, así que se ARRANCA todo junto
@@ -310,7 +317,6 @@ export default async function QuoteDetail({ params }: { params: Promise<{ id: st
   const { data: company } = await companyP;
 
   // Contrato conjunto (0054): sus firmantes, uno por viajero, cada uno con su enlace.
-  const conjunto = conjuntoTemprano;
   const { data: signerRows } = await signersP;
 
   // Si aún no hay contratos, precargamos las variables desde la cotización para
@@ -376,11 +382,8 @@ export default async function QuoteDetail({ params }: { params: Promise<{ id: st
   const { data: asistenciaFiles } = await asistenciaP;
   const asistenciaLista = (asistenciaFiles || []).length > 0;
 
-  const cobrado = (cps || []).reduce((s, p) => {
-    const v = p.amount_eur ?? (p.currency === "EUR" ? p.amount : 0);
-    return s + (Number(v) || 0);
-  }, 0);
-  const pagadoPilgrim = (pps || []).reduce((s, p) => s + (Number(p.amount_eur) || 0), 0);
+  const cobrado = cobradoEur(cps || []);
+  const pagadoPilgrim = sumar((pps || []).map((p) => p.amount_eur));
   const total = Number(quote.total_eur) || 0;
   const cost = Number(quote.cost_eur) || 0;
   const saldoCliente = total - cobrado;
@@ -580,13 +583,13 @@ export default async function QuoteDetail({ params }: { params: Promise<{ id: st
             <h1 className="font-display text-3xl text-bosque">
               {quote.code}
               {(quote.source === "wordpress" || quote.source === "web") && (
-                <span className="ml-2 align-middle text-[11px] px-2 py-0.5 rounded bg-dorado-oscuro/15 text-dorado-oscuro font-sans font-semibold uppercase tracking-wide">Web</span>
+                <span className="ml-2 align-middle text-[11px] px-2 py-0.5 rounded bg-dorado-oscuro/15 text-dorado-texto font-sans font-semibold uppercase tracking-wide">Web</span>
               )}
               {quote.source === "baymax" && (
                 <span className="ml-2 align-middle text-[11px] px-2 py-0.5 rounded bg-bosque-medio/15 text-bosque-medio font-sans font-semibold uppercase tracking-wide">BayMax</span>
               )}
               {quote.source === "isabel" && (
-                <span className="ml-2 align-middle text-[11px] px-2 py-0.5 rounded bg-dorado-oscuro/15 text-dorado-oscuro font-sans font-semibold uppercase tracking-wide">Isabel</span>
+                <span className="ml-2 align-middle text-[11px] px-2 py-0.5 rounded bg-dorado-oscuro/15 text-dorado-texto font-sans font-semibold uppercase tracking-wide">Isabel</span>
               )}
             </h1>
             <p className="text-muted text-sm mt-1">
@@ -642,6 +645,7 @@ export default async function QuoteDetail({ params }: { params: Promise<{ id: st
         <Plegable seccion="datos" titulo="los datos de la cotización">
           <QuoteEditor
             quote={quote}
+            huella={huellaCotizacion(quote)}
             routes={routes || []}
             pricing={pricingFlat}
             seasonConfig={seasonConfig}
@@ -841,6 +845,10 @@ export default async function QuoteDetail({ params }: { params: Promise<{ id: st
           </Plegable>
         </div>
       </Paso>
+
+      <Plegable seccion="historial-cambios" titulo="el historial de cambios" abiertoInicial={false}>
+        <HistorialCambios quoteId={id} />
+      </Plegable>
     </div>
   );
 }
@@ -848,7 +856,7 @@ export default async function QuoteDetail({ params }: { params: Promise<{ id: st
 function Paso({ n, hecho, children }: { n: number; hecho: boolean; children: ReactNode }) {
   return (
     <div>
-      <div className={`flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider mb-1.5 pl-1 ${hecho ? "text-bosque-medio" : "text-dorado-oscuro"}`}>
+      <div className={`flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider mb-1.5 pl-1 ${hecho ? "text-bosque-medio" : "text-dorado-texto"}`}>
         {hecho ? (
           <span aria-hidden className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-bosque-medio text-white text-[10px] leading-none">✓</span>
         ) : (
@@ -863,7 +871,7 @@ function Paso({ n, hecho, children }: { n: number; hecho: boolean; children: Rea
 }
 
 function Card({ label, value, accent, muted, warn }: { label: string; value: string; accent?: boolean; muted?: boolean; warn?: boolean }) {
-  const color = warn ? "text-amber-700" : accent ? "text-dorado-oscuro" : muted ? "text-muted" : "text-bosque";
+  const color = warn ? "text-amber-700" : accent ? "text-dorado-texto" : muted ? "text-muted" : "text-bosque";
   return (
     <div className="bg-bg-card border border-border rounded-xl px-4 py-3">
       <div className="text-xs text-muted">{label}</div>

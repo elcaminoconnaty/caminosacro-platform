@@ -1,5 +1,6 @@
 "use server";
 
+import { exigirEquipo } from "@/lib/seguridad/equipo";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createCommercialClient } from "@/lib/supabase/server";
@@ -19,11 +20,12 @@ import {
  * (reexportar un tipo importado) parece inofensivo, pero el transform de Next lo cuenta como
  * export de verdad y emite `ensureServerEntryExports([..., X])` sobre un binding que TypeScript
  * ya borró: el chunk revienta con "X is not defined" al evaluarse y se caen TODAS las acciones
- * de /seguimiento/[id] —incluido "Generar PDF"—. Si necesitás el tipo, importalo directo de
+ * de /seguimiento/[id] —incluido "Generar PDF"—. Si necesitas el tipo, impórtalo directo de
  * `@/lib/quotes/bikeQuote`. (Un `export type X = {...}` declarado acá sí se borra entero y no molesta.)
  */
 
 export async function toggleQuoteBike(quoteId: string, bikeId: string, on: boolean, qtyHint?: number | null) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const r = await alternarBici(supabase, quoteId, bikeId, on, qtyHint);
   if (r.error) return { error: r.error };
@@ -33,6 +35,7 @@ export async function toggleQuoteBike(quoteId: string, bikeId: string, on: boole
 }
 
 export async function updateBikeQuantity(quoteId: string, lineId: string, qty: number) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const r = await cambiarCantidadBici(supabase, quoteId, lineId, qty);
   if (r.error) return { error: r.error };
@@ -42,6 +45,7 @@ export async function updateBikeQuantity(quoteId: string, lineId: string, qty: n
 }
 
 export async function crearCotizacionConBici(quoteId: string, seleccion: SeleccionBici[]) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const r = await crearHijaConBici(supabase, quoteId, seleccion);
   if (!r.ok) return { error: r.error };

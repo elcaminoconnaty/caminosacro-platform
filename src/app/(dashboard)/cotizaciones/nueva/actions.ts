@@ -1,71 +1,56 @@
 "use server";
 
+import { exigirEquipo } from "@/lib/seguridad/equipo";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { createCommercialClient } from "@/lib/supabase/server";
 import { mensajeError } from "@/lib/errors";
 import { upsertCompany, companyDeFormData } from "@/lib/quotes/company";
-import { DEFAULT_STATUS } from "@/lib/quoteStatus";
+import { DEFAULT_STATUS, isQuoteStatus } from "@/lib/quoteStatus";
+import { leerNumeroDeCampo } from "@/lib/numeros";
+import { diasEntre, esFechaISO, validezPorDefecto } from "@/lib/fechas";
+import { buscarClientePorTelefono, clienteDeCotizacion } from "@/lib/quotes/clienteDirectorio";
 
 const str = (v: FormDataEntryValue | null) => {
   if (v == null) return null;
   const s = String(v).trim();
   return s === "" ? null : s;
 };
-const num = (v: FormDataEntryValue | null) => {
-  if (v == null) return null;
-  const s = String(v).trim();
-  if (!s) return null;
-  const n = Number(s.replace(",", "."));
-  return Number.isFinite(n) ? n : null;
-};
+const num = leerNumeroDeCampo;
 
 export type ClientLite = { id: string; full_name: string; phone: string | null; email: string | null };
 
 export async function findClientByPhone(phone: string): Promise<ClientLite | null> {
-  if (!phone || phone.trim().length < 4) return null;
+  await exigirEquipo();
   const supabase = await createCommercialClient();
-  const { data } = await supabase
-    .from("clients")
-    .select("id,full_name,phone,email")
-    .eq("phone", phone.trim())
-    .maybeSingle();
-  return data;
+  return (await buscarClientePorTelefono(supabase, phone)) as ClientLite | null;
 }
 
 export async function createQuote(formData: FormData) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
 
   const fullName = str(formData.get("client_name"));
   const phone = str(formData.get("client_phone"));
   const email = str(formData.get("client_email"));
 
-  // Cliente: dedup por teléfono
-  let clientId: string | null = null;
-  if (phone) {
-    const { data: existing } = await supabase
-      .from("clients")
-      .select("id")
-      .eq("phone", phone)
-      .maybeSingle();
-    if (existing) {
-      clientId = existing.id;
-      // Actualizar campos no vacíos
-      const patch: Record<string, string> = {};
-      if (fullName) patch.full_name = fullName;
-      if (email) patch.email = email;
-      if (Object.keys(patch).length) {
-        await supabase.from("clients").update(patch).eq("id", existing.id);
-      }
-    } else if (fullName) {
-      const { data: created } = await supabase
-        .from("clients")
-        .insert({ full_name: fullName, phone, email })
-        .select("id")
-        .single();
-      clientId = created?.id ?? null;
-    }
+  // Se valida ANTES de tocar nada: el código de cotización que se pide más abajo ya no se devuelve.
+  const personas = num(formData.get("people")) ?? 1;
+  if (!Number.isInteger(personas) || personas < 1) return { error: "El número de personas tiene que ser 1 o más." };
+  for (const [campo, nombre] of [["total_eur", "La base"], ["cost_base_eur", "El costo Pilgrim"], ["season_supplement_eur", "El suplemento"], ["season_supplement_cost_eur", "El suplemento de Pilgrim"]] as const) {
+    const crudo = str(formData.get(campo));
+    const v = num(crudo);
+    if (crudo && (v == null || v < 0)) return { error: `${nombre} no es un importe válido: «${crudo}».` };
   }
+  const inicio = str(formData.get("start_date"));
+  const fin = str(formData.get("end_date"));
+  for (const f of [inicio, fin, str(formData.get("valid_until"))]) if (f && !esFechaISO(f)) return { error: `La fecha «${f}» no existe.` };
+  if (inicio && fin && diasEntre(inicio, fin) < 0) return { error: "La fecha de fin es anterior a la de salida." };
+  const estado = str(formData.get("status"));
+  if (estado && !isQuoteStatus(estado)) return { error: "Estado inválido." };
+
+  // Cliente: dedup por teléfono
+  const clientId = await clienteDeCotizacion(supabase, { nombre: fullName, telefono: phone, correo: email }, { confiable: true });
 
   // Empresa contratante (opcional). Deduplicada por NIT; sin razón social y NIT no se
   // guarda nada y la cotización queda de persona natural, como siempre.
@@ -80,7 +65,7 @@ export async function createQuote(formData: FormData) {
 
   // Validez por defecto: 30 días desde hoy
   const validUntil = str(formData.get("valid_until")) ||
-    new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    validezPorDefecto();
 
   // Desglose de habitaciones (tipo, dobles, individuales y tarifas) que el wizard
   // manda cuando el total salió del catálogo; el PDF lo usa para el resumen mixto.
@@ -115,7 +100,7 @@ export async function createQuote(formData: FormData) {
       start_date: str(formData.get("start_date")),
       end_date: str(formData.get("end_date")),
       valid_until: validUntil,
-      people: num(formData.get("people")) ?? 1,
+      people: personas,
       modality: str(formData.get("modality")),
       base_eur: baseEur,
       season_supplement_eur: seasonSupplement,
@@ -128,7 +113,7 @@ export async function createQuote(formData: FormData) {
       cost_base_eur: num(formData.get("cost_base_eur")) ?? 0,
       season_supplement_cost_eur: num(formData.get("season_supplement_cost_eur")) ?? 0,
       cost_eur: (num(formData.get("cost_base_eur")) ?? 0) + (num(formData.get("season_supplement_cost_eur")) ?? 0),
-      status: str(formData.get("status")) || DEFAULT_STATUS,
+      status: estado || DEFAULT_STATUS,
       notes: str(formData.get("notes")),
       rooms_json: roomsJson,
       price_blocks: priceBlocks,

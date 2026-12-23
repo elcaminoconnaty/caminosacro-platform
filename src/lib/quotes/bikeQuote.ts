@@ -4,6 +4,8 @@ import { mensajeError } from "@/lib/errors";
 import { quoteYear } from "@/lib/pricing/year";
 import { DEFAULT_STATUS } from "@/lib/quoteStatus";
 import type { ComercialClient } from "@/lib/quotes/pdf";
+import { recalcularCotizacion } from "@/lib/quotes/recalcular";
+import { validezPorDefecto } from "@/lib/fechas";
 import {
   BIKE_COLUMNS,
   bikesForRouteYear,
@@ -107,7 +109,7 @@ export async function alternarBici(
     // Coincidencia EXACTA de año: una bici de 2027 cotizada con tarifa 2026 es plata
     // perdida en cada reserva, y acá sí hay dónde teclear el precio (en /catalogo).
     if (!bike.price_cs) {
-      return { error: `Esa bicicleta no tiene tarifa ${flota.year} para esta ruta. Cargala en el catálogo.` };
+      return { error: `Esa bicicleta no tiene tarifa ${flota.year} para esta ruta. Cárgala en el catálogo.` };
     }
     const { error } = await supabase.from("quote_lines").insert(lineaDeBici(quoteId, bike, Math.max(1, qtyHint ?? 1)));
     if (error) return { error: mensajeError(error) };
@@ -123,8 +125,8 @@ export async function alternarBici(
     if (error) return { error: mensajeError(error) };
   }
 
-  await supabase.rpc("recompute_quote_total", { p_quote_id: quoteId });
-  return { ok: true };
+  const r = await recalcularCotizacion(supabase, quoteId);
+  return r.error ? { error: r.error } : { ok: true };
 }
 
 /** Cambia cuántas unidades de ese modelo van. Acotado a líneas de bici para no pisar un
@@ -142,8 +144,8 @@ export async function cambiarCantidadBici(
     .eq("quote_id", quoteId)
     .eq("type", "bike");
   if (error) return { error: mensajeError(error) };
-  await supabase.rpc("recompute_quote_total", { p_quote_id: quoteId });
-  return { ok: true };
+  const r = await recalcularCotizacion(supabase, quoteId);
+  return r.error ? { error: r.error } : { ok: true };
 }
 
 /**
@@ -163,7 +165,7 @@ export async function crearHijaConBici(
   quoteId: string,
   seleccion: SeleccionBici[],
 ): Promise<{ ok: true; id: string; code: string; fianza_eur: number } | { ok: false; error: string }> {
-  if (!seleccion?.length) return { ok: false, error: "Elegí al menos una bicicleta antes de crear la cotización." };
+  if (!seleccion?.length) return { ok: false, error: "Elige al menos una bicicleta antes de crear la cotización." };
 
   const flota = await flotaDeLaCotizacion(supabase, quoteId);
   if ("error" in flota) return { ok: false, error: flota.error };
@@ -176,7 +178,7 @@ export async function crearHijaConBici(
     const bike = flota.bikes.find((b) => b.id === s.bikeId);
     if (!bike) return { ok: false, error: "Una de las bicicletas elegidas ya no está en la flota activa." };
     if (!bike.price_cs) {
-      return { ok: false, error: `${bike.name} no tiene tarifa ${flota.year} para esta ruta. Cargala en el catálogo.` };
+      return { ok: false, error: `${bike.name} no tiene tarifa ${flota.year} para esta ruta. Cárgala en el catálogo.` };
     }
     elegidas.push({ bike, qty: Math.max(1, Math.round(s.qty) || 1) });
   }
@@ -185,7 +187,7 @@ export async function crearHijaConBici(
   if (codeErr) return { ok: false, error: mensajeError(codeErr, "No se pudo generar el código de la cotización.") };
 
   // Validez por defecto: 30 días desde hoy, igual que en el wizard de cotización nueva.
-  const validUntil = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const validUntil = validezPorDefecto();
 
   const { data: nueva, error: insErr } = await supabase
     .from("quotes")
@@ -208,6 +210,12 @@ export async function crearHijaConBici(
       base_eur: quote.base_eur ?? 0,
       season_supplement_eur: quote.season_supplement_eur ?? 0,
       season_kind: quote.season_kind ?? "regular",
+      // Sin estas marcas la hija volvía a sumar el suplemento y perdía lo pactado.
+      season_supplement_included: quote.season_supplement_included === true,
+      noches_extra_incluidas: quote.noches_extra_incluidas ?? 0,
+      manual_price_note: quote.manual_price_note ?? null,
+      condiciones_json: quote.condiciones_json ?? null,
+      company_id: quote.company_id ?? null,
       cost_base_eur: quote.cost_base_eur ?? 0,
       season_supplement_cost_eur: quote.season_supplement_cost_eur ?? 0,
       price_blocks: quote.price_blocks ?? null,
@@ -251,7 +259,11 @@ export async function crearHijaConBici(
     return { ok: false, error: mensajeError(linesErr, "No se pudieron copiar las líneas a la cotización nueva.") };
   }
 
-  await supabase.rpc("recompute_quote_total", { p_quote_id: nueva.id });
+  const recalculo = await recalcularCotizacion(supabase, nueva.id as string);
+  if (recalculo.error) {
+    await supabase.from("quotes").delete().eq("id", nueva.id);
+    return { ok: false, error: "No se pudo calcular el total de la cotización nueva, así que no se creó. Inténtalo de nuevo." };
+  }
 
   const unidades = elegidas.reduce((s, e) => s + e.qty, 0);
   return { ok: true, id: nueva.id as string, code: nueva.code as string, fianza_eur: unidades * FIANZA_POR_BICI_EUR };

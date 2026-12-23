@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Inter, Caladea } from "next/font/google";
+import { connection } from "next/server";
 import "./globals.css";
 
 const body = Inter({
@@ -33,7 +34,10 @@ export const viewport: Viewport = {
   themeColor: "#1a3a2a", // bosque: la barra del navegador es cabecera de marca
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  // Todo se dibuja por petición: el número de un solo uso de los scripts (ver proxy.ts) no
+  // puede quedar escrito en una página generada al compilar.
+  await connection();
   return (
     <html lang="es" className={`${body.variable} ${display.variable} h-full antialiased`}>
       <body className="min-h-full flex flex-col">{children}</body>

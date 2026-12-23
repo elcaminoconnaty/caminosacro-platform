@@ -279,8 +279,8 @@ export default function Editor({
         </div>
 
         <div className="flex items-center gap-3">
-          {aviso && <span className="text-xs text-dorado-oscuro">{aviso}</span>}
-          <span className={sinGuardar || guardando ? "text-xs text-dorado-oscuro" : "text-xs text-muted"}>
+          {aviso && <span className="text-xs text-dorado-texto">{aviso}</span>}
+          <span className={sinGuardar || guardando ? "text-xs text-dorado-texto" : "text-xs text-muted"}>
             {guardando ? "Guardando…" : sinGuardar ? "Sin guardar" : "Guardado"}
           </span>
           <select

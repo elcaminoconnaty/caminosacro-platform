@@ -313,7 +313,7 @@ export function ContractPDF({
               return (
                 <View key={p.position} style={s.firmaColMitad}>
                   {f?.signature_image ? (
-                    // eslint-disable-next-line jsx-a11y/alt-text
+                     
                     <Image src={f.signature_image} style={s.firmaImg} />
                   ) : (
                     <View style={s.firmaEspacio} />
@@ -333,7 +333,7 @@ export function ContractPDF({
                   por Camino Sacro. Sin trazo, la mecánica en cursiva solo cuando ya firmó el
                   cliente; antes, el espacio en blanco. */}
               {orgSignature ? (
-                // eslint-disable-next-line jsx-a11y/alt-text
+                 
                 <Image src={orgSignature} style={s.firmaImg} />
               ) : hayFirmaCliente ? (
                 <Text style={s.firmaMecanica}>{tituloCase(org.nombre)}</Text>
@@ -352,7 +352,7 @@ export function ContractPDF({
           <View style={s.firmas} wrap={false}>
             <View style={s.firmaCol}>
               {signature?.signature_image ? (
-                // eslint-disable-next-line jsx-a11y/alt-text
+                 
                 <Image src={signature.signature_image} style={s.firmaImg} />
               ) : (
                 <View style={s.firmaEspacio} />
@@ -384,7 +384,7 @@ export function ContractPDF({
                   por Camino Sacro. Sin trazo, la mecánica en cursiva solo cuando ya firmó el
                   cliente; antes, el espacio en blanco. */}
               {orgSignature ? (
-                // eslint-disable-next-line jsx-a11y/alt-text
+                 
                 <Image src={orgSignature} style={s.firmaImg} />
               ) : signature ? (
                 <Text style={s.firmaMecanica}>{tituloCase(org.nombre)}</Text>
@@ -466,7 +466,7 @@ export function ContractPDF({
                 return (
                   <View key={p.position} style={s.firmaColMitad}>
                     {f?.signature_image ? (
-                      // eslint-disable-next-line jsx-a11y/alt-text
+                       
                       <Image src={f.signature_image} style={s.firmaImg} />
                     ) : (
                       <View style={s.firmaEspacio} />
@@ -484,7 +484,7 @@ export function ContractPDF({
             <View style={[s.firmas, { marginTop: 26 }]} wrap={false}>
               <View style={s.firmaCol}>
                 {signature?.signature_image ? (
-                  // eslint-disable-next-line jsx-a11y/alt-text
+                   
                   <Image src={signature.signature_image} style={s.firmaImg} />
                 ) : (
                   <View style={s.firmaEspacio} />

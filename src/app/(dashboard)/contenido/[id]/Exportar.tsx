@@ -57,7 +57,7 @@ export default function Exportar({ piezaId, titulo, formato, slides, hayPendient
         {estado ? `Exportando ${estado.hechas}/${estado.total}…` : "Exportar"}
       </button>
       {listo && <span className="text-[11px] text-muted">Listo: {listo}</span>}
-      {aviso && <span className="text-[11px] text-dorado-oscuro max-w-xs text-right leading-snug">{aviso}</span>}
+      {aviso && <span className="text-[11px] text-dorado-texto max-w-xs text-right leading-snug">{aviso}</span>}
     </div>
   );
 }

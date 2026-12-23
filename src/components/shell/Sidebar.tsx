@@ -8,20 +8,21 @@ import { NAV, enSeccion } from "./nav";
 export function Sidebar() {
   const path = usePathname();
   return (
-    <aside className="hidden md:flex w-60 shrink-0 flex-col border-r border-border bg-bg-card">
+    <aside className="hidden md:flex w-60 shrink-0 flex-col border-r border-border bg-bg-card md:sticky md:top-0 md:h-screen">
       <div className="px-6 py-6 border-b border-border">
-        <Link href="/clara" className="block">
+        <Link href="/inicio" className="block">
           <span className="font-display text-2xl text-bosque leading-tight">Camino Sacro</span>
           <span className="block text-xs text-muted mt-0.5">Plataforma Comercial</span>
         </Link>
       </div>
-      <nav className="flex-1 px-3 py-4 space-y-1">
-        {NAV.map(({ href, label, icon: Icon, soon }) => {
+      <nav aria-label="Navegación principal" className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
+        {NAV.map(({ href, label, icon: Icon }) => {
           const active = enSeccion(path, href);
           return (
             <Link
               key={href}
               href={href}
+              aria-current={active ? "page" : undefined}
               className={cn(
                 "flex items-center gap-3 px-3 py-2 rounded-md text-sm transition",
                 active
@@ -31,16 +32,10 @@ export function Sidebar() {
             >
               <Icon size={16} className={active ? "" : "text-muted"} />
               <span className="flex-1">{label}</span>
-              {soon && !active && (
-                <span className="text-[10px] px-1.5 py-0.5 rounded bg-taupe text-muted">Pronto</span>
-              )}
             </Link>
           );
         })}
       </nav>
-      <div className="px-6 py-4 border-t border-border text-[11px] text-muted">
-        v0.1 · {new Date().getFullYear()}
-      </div>
     </aside>
   );
 }

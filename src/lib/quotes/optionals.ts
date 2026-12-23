@@ -3,6 +3,7 @@ import "server-only";
 import { mensajeError } from "@/lib/errors";
 import { optionalPricesForYear, quoteYear } from "@/lib/pricing/year";
 import type { ComercialClient } from "@/lib/quotes/pdf";
+import { recalcularCotizacion } from "@/lib/quotes/recalcular";
 import { validarOpcionalLibre, type OpcionalLibre } from "@/lib/quotes/opcionalLibre";
 import { cantidadPorDefecto, nochesDelViaje } from "@/lib/quotes/cantidadOpcional";
 
@@ -43,7 +44,7 @@ export async function alternarOpcional(
     const filas = ((opt.optional_prices || []) as Array<{ year: number; price_pilgrim: number | string | null; price_cs: number | string | null }>)
       .map((p) => ({ optional_id: optionalId, year: Number(p.year), price_pilgrim: Number(p.price_pilgrim) || 0, price_cs: Number(p.price_cs) || 0 }));
     const precio = optionalPricesForYear(filas, quoteYear(quote?.start_date)).get(optionalId);
-    if (!precio) return { error: "Ese opcional no tiene precio cargado en ningún año. Cargalo en el catálogo." };
+    if (!precio) return { error: "Ese opcional no tiene precio cargado en ningún año. Cárgalo en el catálogo." };
 
     // Cantidad por defecto según la unidad: personas, personas × días, vehículos de 4
     // plazas… (ver cantidadOpcional.ts). Las personas de la cotización mandan sobre el
@@ -72,8 +73,8 @@ export async function alternarOpcional(
       .eq("reference_id", optionalId);
     if (error) return { error: mensajeError(error) };
   }
-  await supabase.rpc("recompute_quote_total", { p_quote_id: quoteId });
-  return { ok: true };
+  const r = await recalcularCotizacion(supabase, quoteId);
+  return r.error ? { error: r.error } : { ok: true };
 }
 
 /**
@@ -96,8 +97,8 @@ export async function cambiarCantidadOpcional(
     .eq("quote_id", quoteId)
     .eq("type", "optional");
   if (error) return { error: mensajeError(error) };
-  await supabase.rpc("recompute_quote_total", { p_quote_id: quoteId });
-  return { ok: true };
+  const r = await recalcularCotizacion(supabase, quoteId);
+  return r.error ? { error: r.error } : { ok: true };
 }
 
 // ---------------------------------------------------------------------------
@@ -136,8 +137,8 @@ export async function agregarOpcionalLibre(
     reference_id: null,
   });
   if (error) return { error: mensajeError(error) };
-  await supabase.rpc("recompute_quote_total", { p_quote_id: quoteId });
-  return { ok: true };
+  const r = await recalcularCotizacion(supabase, quoteId);
+  return r.error ? { error: r.error } : { ok: true };
 }
 
 /**
@@ -166,8 +167,8 @@ export async function editarOpcionalLibre(
     .eq("type", "optional")
     .is("reference_id", null);
   if (error) return { error: mensajeError(error) };
-  await supabase.rpc("recompute_quote_total", { p_quote_id: quoteId });
-  return { ok: true };
+  const r = await recalcularCotizacion(supabase, quoteId);
+  return r.error ? { error: r.error } : { ok: true };
 }
 
 export async function eliminarOpcionalLibre(
@@ -183,6 +184,6 @@ export async function eliminarOpcionalLibre(
     .eq("type", "optional")
     .is("reference_id", null);
   if (error) return { error: mensajeError(error) };
-  await supabase.rpc("recompute_quote_total", { p_quote_id: quoteId });
-  return { ok: true };
+  const r = await recalcularCotizacion(supabase, quoteId);
+  return r.error ? { error: r.error } : { ok: true };
 }

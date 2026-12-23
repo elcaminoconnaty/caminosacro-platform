@@ -24,6 +24,7 @@
  * peregrino llega con su propia conversación y no hay plantilla que le sirva a todos.
  */
 
+import { eur as euros } from "@/lib/format";
 import { leerFilasHabitacion, personasDeFila, roomRowLabel, type RoomRow } from "@/lib/quotes/rooms";
 import { renderTemplate } from "@/lib/emailTemplate";
 import { textosDe, type MensajesGuardados } from "@/lib/mensajes/plantillas";
@@ -51,11 +52,9 @@ function fechaLarga(d: string | null | undefined): string {
   return `${dt.getDate()} de ${MES[dt.getMonth()]} de ${dt.getFullYear()}`;
 }
 
-/** Los euros como los lee el cliente: "1.040 €", sin céntimos. */
+/** Los euros como los lee el cliente: "1.040 €", con céntimos solo si los hay. */
 function eur(n: number): string {
-  return new Intl.NumberFormat("es-ES", {
-    style: "currency", currency: "EUR", maximumFractionDigits: 0,
-  }).format(Number(n) || 0);
+  return euros(Number(n) || 0);
 }
 
 export type DatosMensajeWhatsApp = {

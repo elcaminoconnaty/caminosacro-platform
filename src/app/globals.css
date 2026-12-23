@@ -6,9 +6,15 @@
   --color-bosque-medio: #2d5a3d;
   --color-dorado: #f0c060;
   --color-dorado-oscuro: #e0a840;
+  --color-dorado-texto: #825500; /* el dorado, legible como letra sobre claro (6,3:1) */
   --color-crema: #f7f5f0;
   --color-taupe: #e8e3d8;
   --color-tinta: #2a2520;
+
+  /* Series de los gráficos. Validadas para daltonismo y contraste sobre blanco (salen del
+     verde y el dorado de la marca): no cambiar una sola sin volver a validar el par. */
+  --color-serie-1: #2f7d53;
+  --color-serie-2: #c4841d;
 
   /* Tokens semánticos */
   --color-bg: var(--color-crema);
@@ -91,3 +97,22 @@ html, body { overscroll-behavior-y: none; }
 .prose-asistente th { text-align: left; font-weight: 600; background: var(--color-crema); }
 .prose-asistente th, .prose-asistente td { padding: 0.4rem 0.6rem; border-bottom: 1px solid var(--color-taupe); white-space: nowrap; }
 .prose-asistente blockquote { border-left: 3px solid var(--color-dorado); padding-left: 0.75em; color: var(--color-muted); }
+
+/* Foco visible con teclado en toda la plataforma. */
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--color-bosque-medio);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Safari de iOS hace zoom al tocar un campo con letra menor de 16px, y no lo deshace. */
+@media (max-width: 767px) and (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]), select, textarea { font-size: 16px !important; }
+}

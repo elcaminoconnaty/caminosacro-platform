@@ -11,6 +11,9 @@
 // firmante y su huella es la que se imprime; la segunda lleva el informe y es la que se
 // guarda, se envía y se puede comprobar en /verificar.
 
+import { PASAPORTE, leerArchivo, type ArchivoLeido } from "@/lib/seguridad/archivos";
+import { ipDe } from "@/lib/seguridad/ip";
+import { superaLimite } from "@/lib/seguridad/limite";
 import { headers } from "next/headers";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { renderContractPdfBuffer, sha256Hex, getOrgSignature, getFirmante, contarPaginas } from "@/lib/contracts/render";
@@ -46,17 +49,6 @@ export type ResultadoFirma =
 export type ResultadoCodigo = { ok: true; correo: string } | { ok: false; error: string };
 
 const PASSPORT_MAX_BYTES = 12 * 1024 * 1024;
-const PASSPORT_TYPES: Record<string, string> = {
-  "image/jpeg": "jpg",
-  "image/png": "png",
-  "image/webp": "webp",
-  // Formato nativo de las fotos de iPhone. Safari suele convertirlo a JPEG al subirlo y
-  // el navegador lo recomprime a JPEG antes de enviarlo, pero algunos Android lo mandan
-  // tal cual y no vale la pena rechazar la firma por eso.
-  "image/heic": "heic",
-  "image/heif": "heif",
-  "application/pdf": "pdf",
-};
 const SIGNED_COPY_TTL = 60 * 60 * 24 * 30; // 30 días para el enlace del correo
 
 // Rate limit en memoria (mismo enfoque que /cotizar): corta el abuso obvio.
@@ -66,23 +58,13 @@ const SIGNED_COPY_TTL = 60 * 60 * 24 * 30; // 30 días para el enlace del correo
 // una sola IP pública, y con un tope bajo el viajero 11 no podría firmar.
 const RATE_TOKEN = { max: 8, windowMs: 60 * 60 * 1000 };
 const RATE_IP = { max: 120, windowMs: 60 * 60 * 1000 };
-const hits = new Map<string, number[]>();
-function superaLimite(clave: string, regla: { max: number; windowMs: number }): boolean {
-  const ahora = Date.now();
-  const previos = (hits.get(clave) ?? []).filter((t) => ahora - t < regla.windowMs);
-  previos.push(ahora);
-  hits.set(clave, previos);
-  if (hits.size > 5000) hits.clear();
-  return previos.length > regla.max;
-}
 
 type Huella = { ip: string | null; userAgent: string | null };
 
 /** IP y dispositivo se leen acá, en el servidor: un dato de evidencia que el firmante puede escribir no vale nada. */
 async function huellaDelPedido(): Promise<Huella> {
   const h = await headers();
-  const ip = (h.get("x-forwarded-for") ?? "").split(",")[0].trim() || h.get("x-real-ip") || null;
-  return { ip, userAgent: h.get("user-agent") };
+  return { ip: ipDe(h), userAgent: h.get("user-agent") };
 }
 
 type Admin = ReturnType<typeof createAdminClient>;
@@ -302,12 +284,12 @@ export async function firmarContrato(token: string, formData: FormData): Promise
   // Viene del navegador: solo se guarda si tiene forma de coordenada.
   const geo = ubicacionPlausible(geoCrudo) ? geoCrudo : null;
 
-  let ext = "";
+  let pasaporte: ArchivoLeido | null = null;
   if (!empresa) {
     if (!passport || passport.size === 0) return { ok: false, error: "Falta la foto de tu pasaporte." };
-    ext = PASSPORT_TYPES[passport.type];
-    if (!ext) return { ok: false, error: "El pasaporte debe ser una imagen (JPG, PNG, WebP) o un PDF." };
-    if (passport.size > PASSPORT_MAX_BYTES) return { ok: false, error: "El archivo del pasaporte supera 12 MB." };
+    const leido = await leerArchivo(passport, PASAPORTE, PASSPORT_MAX_BYTES);
+    if (!leido.ok) return { ok: false, error: `Pasaporte: ${leido.error}` };
+    pasaporte = leido.archivo;
   }
 
   // ---- El código ----
@@ -322,8 +304,8 @@ export async function firmarContrato(token: string, formData: FormData): Promise
   if (!otp) return { ok: false, error: "Primero pide el código a tu correo." };
   if (new Date(otp.expires_at) < new Date()) return { ok: false, error: "El código venció. Pide uno nuevo." };
   if (otp.attempts >= OTP_MAX_INTENTOS) return { ok: false, error: "Demasiados intentos con ese código. Pide uno nuevo." };
+  if (!(await contarIntento(supabase, otp))) return { ok: false, error: "Hay otro intento en curso. Espera un momento y vuelve a probar." };
   if (!mismoHash(hashCodigo(codigo, c.id), otp.code_hash)) {
-    await supabase.from("contract_otps").update({ attempts: otp.attempts + 1 }).eq("id", otp.id);
     await anotar(supabase, c.id, "otp_fallido", huella, { intento: otp.attempts + 1 });
     const quedan = OTP_MAX_INTENTOS - otp.attempts - 1;
     return {
@@ -331,7 +313,7 @@ export async function firmarContrato(token: string, formData: FormData): Promise
       error: quedan > 0 ? `El código no coincide. Te quedan ${quedan} intentos.` : "Se acabaron los intentos. Pide un código nuevo.",
     };
   }
-  await supabase.from("contract_otps").update({ consumed_at: new Date().toISOString() }).eq("id", otp.id);
+  if (!(await consumirCodigo(supabase, otp.id))) return { ok: false, error: "Ese código ya se usó. Pide uno nuevo." };
   await anotar(supabase, c.id, "otp_validado", huella);
 
   // El documento que teclea quien firma queda dentro del contrato: el pasaporte del
@@ -362,12 +344,11 @@ export async function firmarContrato(token: string, formData: FormData): Promise
     if (!passportPath) return;
     await supabase.storage.from("comercial-passports").remove([sinBucket(passportPath)]).catch(() => {});
   };
-  if (!empresa && passport) {
-    passportPath = rutaPasaporte(code, ext);
-    const passportBuffer = Buffer.from(await passport.arrayBuffer());
+  if (pasaporte) {
+    passportPath = rutaPasaporte(code, pasaporte.ext);
     const { error: passErr } = await supabase.storage
       .from("comercial-passports")
-      .upload(sinBucket(passportPath), passportBuffer, { contentType: passport.type, upsert: true, cacheControl: "no-cache" });
+      .upload(sinBucket(passportPath), pasaporte.buffer, { contentType: pasaporte.mime, upsert: false, cacheControl: "no-cache" });
     if (passErr) {
       console.error("[firmar] subida de pasaporte falló:", passErr);
       return { ok: false, error: "No pudimos guardar el pasaporte. Inténtalo de nuevo." };
@@ -607,6 +588,33 @@ export async function firmarContrato(token: string, formData: FormData): Promise
 // Contrato conjunto: la firma de UNA de las partes (migración 0054)
 // ---------------------------------------------------------------------------
 
+/**
+ * Cuenta el intento ANTES de comparar. Contarlo después dejaba mandar muchas peticiones a la
+ * vez y que todas compararan contra el contador en cero.
+ */
+async function contarIntento(supabase: Admin, otp: { id: string; attempts: number }): Promise<boolean> {
+  const { data } = await supabase
+    .from("contract_otps")
+    .update({ attempts: otp.attempts + 1 })
+    .eq("id", otp.id)
+    .eq("attempts", otp.attempts)
+    .select("id")
+    .maybeSingle();
+  return !!data;
+}
+
+/** Marca el código como usado. `false` si otra petición ya lo había usado: no sirve dos veces. */
+async function consumirCodigo(supabase: Admin, otpId: string): Promise<boolean> {
+  const { data } = await supabase
+    .from("contract_otps")
+    .update({ consumed_at: new Date().toISOString() })
+    .eq("id", otpId)
+    .is("consumed_at", null)
+    .select("id")
+    .maybeSingle();
+  return !!data;
+}
+
 type ContratoFirmable = NonNullable<Awaited<ReturnType<typeof contratoFirmable>>["c"]>;
 
 /**
@@ -665,12 +673,12 @@ async function firmarParteConjunta(
     .maybeSingle();
   const tienePasaporte = !!viajero?.passport_path;
   const conArchivo = !!passport && passport.size > 0;
-  let ext = "";
+  let pasaporte: ArchivoLeido | null = null;
   if (!conArchivo && !tienePasaporte) return { ok: false, error: "Falta la foto de tu pasaporte." };
   if (conArchivo) {
-    ext = PASSPORT_TYPES[passport!.type];
-    if (!ext) return { ok: false, error: "El pasaporte debe ser una imagen (JPG, PNG, WebP) o un PDF." };
-    if (passport!.size > PASSPORT_MAX_BYTES) return { ok: false, error: "El archivo del pasaporte supera 12 MB." };
+    const leido = await leerArchivo(passport, PASAPORTE, PASSPORT_MAX_BYTES);
+    if (!leido.ok) return { ok: false, error: `Pasaporte: ${leido.error}` };
+    pasaporte = leido.archivo;
   }
 
   // ---- El código, que es de esta persona ----
@@ -686,8 +694,8 @@ async function firmarParteConjunta(
   if (!otp) return { ok: false, error: "Primero pide el código a tu correo." };
   if (new Date(otp.expires_at) < new Date()) return { ok: false, error: "El código venció. Pide uno nuevo." };
   if (otp.attempts >= OTP_MAX_INTENTOS) return { ok: false, error: "Demasiados intentos con ese código. Pide uno nuevo." };
+  if (!(await contarIntento(supabase, otp))) return { ok: false, error: "Hay otro intento en curso. Espera un momento y vuelve a probar." };
   if (!mismoHash(hashCodigo(codigo, c.id), otp.code_hash)) {
-    await supabase.from("contract_otps").update({ attempts: otp.attempts + 1 }).eq("id", otp.id);
     await anotar(supabase, c.id, "otp_fallido", huella, { intento: otp.attempts + 1 }, f.id);
     const quedan = OTP_MAX_INTENTOS - otp.attempts - 1;
     return {
@@ -695,7 +703,7 @@ async function firmarParteConjunta(
       error: quedan > 0 ? `El código no coincide. Te quedan ${quedan} intentos.` : "Se acabaron los intentos. Pide un código nuevo.",
     };
   }
-  await supabase.from("contract_otps").update({ consumed_at: new Date().toISOString() }).eq("id", otp.id);
+  if (!(await consumirCodigo(supabase, otp.id))) return { ok: false, error: "Ese código ya se usó. Pide uno nuevo." };
   await anotar(supabase, c.id, "otp_validado", huella, undefined, f.id);
 
   const code = vars.codigo_cotizacion || c.quote_id;
@@ -718,12 +726,12 @@ async function firmarParteConjunta(
 
   // ---- Pasaporte (si lo subió) ----
   let passportPath: string | null = null;
-  if (conArchivo) {
-    passportPath = rutaPasaporte(code, ext);
+  if (pasaporte) {
+    passportPath = rutaPasaporte(code, pasaporte.ext);
     const { error: passErr } = await supabase.storage
       .from("comercial-passports")
-      .upload(sinBucket(passportPath), Buffer.from(await passport!.arrayBuffer()), {
-        contentType: passport!.type, upsert: true, cacheControl: "no-cache",
+      .upload(sinBucket(passportPath), pasaporte.buffer, {
+        contentType: pasaporte.mime, upsert: false, cacheControl: "no-cache",
       });
     if (passErr) {
       console.error("[firma conjunta] subida de pasaporte falló:", passErr);

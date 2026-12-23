@@ -50,7 +50,7 @@ export default function CreateItineraryPanel({
   function onSave() {
     setError(null);
     if (!routeId) {
-      setError("Elegí una ruta.");
+      setError("Elige una ruta.");
       return;
     }
     const stages: NewStageInput[] = rows
@@ -80,7 +80,7 @@ export default function CreateItineraryPanel({
       <label className="text-xs text-muted block max-w-md">
         Ruta
         <select value={routeId} onChange={(e) => setRouteId(e.target.value)} className="w-full px-2.5 py-1.5 rounded-md border border-border bg-white text-sm focus:outline-none focus:ring-1 focus:ring-bosque/40 focus:border-bosque">
-          <option value="">— Elegí una ruta —</option>
+          <option value="">— Elige una ruta —</option>
           {routes.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
         </select>
       </label>
@@ -113,7 +113,7 @@ export default function CreateItineraryPanel({
               </tr>
             ))}
             {rows.length === 0 && (
-              <tr><td colSpan={6} className="px-3 py-8 text-center text-muted">Sin etapas. Agregá filas.</td></tr>
+              <tr><td colSpan={6} className="px-3 py-8 text-center text-muted">Sin etapas. Agrega filas.</td></tr>
             )}
           </tbody>
         </table>

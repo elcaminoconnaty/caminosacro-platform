@@ -1,5 +1,6 @@
 "use server";
 
+import { exigirEquipo } from "@/lib/seguridad/equipo";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createPublicSchemaClient } from "@/lib/supabase/server";
@@ -16,6 +17,7 @@ import { leerSlides, type Slide } from "@/lib/contenido/tipos";
  * poder pegárselo a las ideas cuando vuelvan.
  */
 export async function encargarIdeas() {
+  await exigirEquipo();
   try {
     const { encargo, contexto } = await construirEncargoIdeas();
     const r = await encolar("ideas", { ...encargo, contexto } as never);
@@ -29,6 +31,7 @@ export async function encargarIdeas() {
 
 /** Pregunta si el encargo ya está. Si lo está, guarda las ideas en la bandeja. */
 export async function recogerIdeas(trabajoId: number, contexto: ContextoIdeas) {
+  await exigirEquipo();
   // Igual que `encargarIdeas`: esta acción la llama un `setTimeout` en el cliente para
   // sondear, no un `<form>`. Sin atrapar, un fallo de `consultarTrabajo` o
   // `interpretarIdeas` (JSON mal formado, etc.) tumbaría toda la pantalla de `/contenido`
@@ -124,6 +127,7 @@ function slidesDeRelleno(idea: {
  * es que aceptar una idea no deje al usuario frente a un lienzo en blanco.
  */
 export async function aceptarIdea(id: number) {
+  await exigirEquipo();
   const supabase = await createPublicSchemaClient();
   const { data: idea, error: errLeer } = await supabase
     .from("contenido_ideas")
@@ -163,6 +167,7 @@ export async function aceptarIdea(id: number) {
 }
 
 export async function descartarIdea(id: number) {
+  await exigirEquipo();
   const supabase = await createPublicSchemaClient();
   const { error } = await supabase.from("contenido_ideas").update({ estado: "descartada" }).eq("id", id);
   if (error) return { error: mensajeError(error) };

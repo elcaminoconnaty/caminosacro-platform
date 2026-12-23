@@ -1,5 +1,6 @@
 "use client";
 
+import { eur } from "@/lib/format";
 import { useRef, useState, useTransition } from "react";
 import { Pencil, Plus, Trash2, X } from "lucide-react";
 import {
@@ -37,8 +38,6 @@ export type OptionalLine = {
   cost_unit: number;
 };
 
-const eur = (n: number) =>
-  new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR", maximumFractionDigits: 0 }).format(n);
 
 const CAT_TITLE: Record<string, string> = {
   seguro: "Seguros",
@@ -131,7 +130,7 @@ export default function OptionalsCard({
         const r = await toggleQuoteOptional(quoteId, it.id, on, people);
         if (r?.error) { setError(r.error); setLineas(antes); }
       } catch {
-        setError("No se pudo guardar el opcional. Revisá la conexión e intentá de nuevo.");
+        setError("No se pudo guardar el opcional. Revisa la conexión e inténtalo de nuevo.");
         setLineas(antes);
       } finally {
         marcar(it.id, false);
@@ -155,7 +154,7 @@ export default function OptionalsCard({
           const r = await updateQuoteLineQuantity(quoteId, line.id, qty);
           if (r?.error) setError(r.error);
         } catch {
-          setError("No se pudo guardar la cantidad. Revisá la conexión e intentá de nuevo.");
+          setError("No se pudo guardar la cantidad. Revisa la conexión e inténtalo de nuevo.");
         }
       });
     }, 500));
@@ -179,7 +178,7 @@ export default function OptionalsCard({
         <div>
           <h2 className="font-display text-lg text-bosque">Servicios opcionales</h2>
           <p className="text-xs text-muted mt-0.5">
-            Marcá los que van con la cotización. Se suman al total y al costo Pilgrim automáticamente.
+            Marca los que van con la cotización. Se suman al total y al costo Pilgrim automáticamente.
           </p>
           {faltantes.length > 0 && (
             <p className="text-xs text-amber-700 mt-1">
@@ -561,7 +560,7 @@ function ExtrasGrupo({ quoteId, inicial }: { quoteId: string; inicial: OpcionalE
         if (r?.error) setError(r.error);
         else setOk(true);
       } catch {
-        setError("No se pudo guardar. Revisá la conexión e intentá de nuevo.");
+        setError("No se pudo guardar. Revisa la conexión e inténtalo de nuevo.");
       }
     });
   }

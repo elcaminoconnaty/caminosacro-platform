@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { addProviderPayment, updateProviderPayment, deleteProviderPayment, getSignedUrl } from "./actions";
 import { eur, fechaCorta } from "@/lib/format";
+import { hoyBogota } from "@/lib/fechas";
 import { ACCOUNTS, accountLabel } from "@/lib/accounts";
 import ComprobanteField from "./ComprobanteField";
 
@@ -53,7 +54,8 @@ export default function ProviderPaymentsCard({
   function onDelete(id: string) {
     if (!confirm("¿Eliminar este pago a Pilgrim?")) return;
     startTransition(async () => {
-      await deleteProviderPayment(quoteId, id);
+      const r = await deleteProviderPayment(quoteId, id);
+      if (r?.error) setError(r.error);
     });
   }
 
@@ -173,7 +175,7 @@ function PaymentForm({
   pending: boolean;
   error: string | null;
 }) {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = hoyBogota();
   return (
     <form
       action={onSubmit}
@@ -185,7 +187,7 @@ function PaymentForm({
       </label>
       <label className="col-span-1">
         <span className="text-xs text-muted">Monto € (Pilgrim cobra en EUR)</span>
-        <input name="amount_eur" type="number" step="0.01" required defaultValue={payment?.amount_eur ?? ""} className="mt-1 w-full px-2 py-1.5 rounded-md border border-border bg-white" />
+        <input name="amount_eur" type="number" inputMode="decimal" min="0.01" step="0.01" required defaultValue={payment?.amount_eur ?? ""} className="mt-1 w-full px-2 py-1.5 rounded-md border border-border bg-white" />
       </label>
       <label className="col-span-1">
         <span className="text-xs text-muted">Cuenta de donde salió</span>

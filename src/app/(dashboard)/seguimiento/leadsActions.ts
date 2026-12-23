@@ -1,5 +1,6 @@
 "use server";
 
+import { exigirEquipo } from "@/lib/seguridad/equipo";
 import { revalidatePath } from "next/cache";
 import { createCommercialClient } from "@/lib/supabase/server";
 import { mensajeError } from "@/lib/errors";
@@ -20,6 +21,7 @@ import { correoPilgrimHtml } from "@/lib/quotes/pilgrimHtml";
  * registro de cuánta demanda entra sin tarifas cargadas y esa cuenta no se toca desde acá.
  */
 export async function marcarLeadAtendido(ids: string[], atendido: boolean, nota?: string) {
+  await exigirEquipo();
   if (!ids.length) return { error: "No llegó ningún lead que marcar." };
 
   const supabase = await createCommercialClient();
@@ -58,6 +60,7 @@ export async function enviarSolicitudPrecioPilgrim(
   leadId: string,
   mensaje: { subject: string; body: string; pruebaEmail?: string | null },
 ): Promise<{ ok?: true; email?: string; confirmado?: boolean; error?: string }> {
+  await exigirEquipo();
   const subject = mensaje.subject.trim();
   const body = mensaje.body.trim();
   if (!subject) return { error: "El asunto no puede estar vacío." };

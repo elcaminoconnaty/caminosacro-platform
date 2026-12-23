@@ -1,5 +1,6 @@
 "use client";
 
+import { eur } from "@/lib/format";
 import { useState, useTransition } from "react";
 import { applyMarkupRule, copyPricingFromPreviousYear, updatePricing, upsertPricing } from "./actions";
 
@@ -15,8 +16,6 @@ export type Row = {
 // Clave estable de fila: sobrevive al insert de una fila virtual (que le asigna id).
 const keyOf = (r: Pick<Row, "route_id" | "modality">) => `${r.route_id}:${r.modality}`;
 
-const eur = (n: number) =>
-  new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR", maximumFractionDigits: 0 }).format(n);
 
 const MODALITY_LABEL: Record<string, string> = {
   pension_doble: "Pensión doble",
@@ -92,7 +91,7 @@ export default function PricingTable({ initialRows, year }: { initialRows: Row[]
         setCopyMsg(
           total === 0
             ? `No faltaba nada: ${year} ya tiene todos los precios de ${r.from}.`
-            : `Se copiaron ${r.copied} tarifas de ruta y ${r.copiedOptionals} precios de opcionales desde ${r.from}. Recargá para verlos y ajustalos con los precios reales de ${year}.`,
+            : `Se copiaron ${r.copied} tarifas de ruta y ${r.copiedOptionals} precios de opcionales desde ${r.from}. Recarga para verlos y ajústalos con los precios reales de ${year}.`,
         );
       }
     });

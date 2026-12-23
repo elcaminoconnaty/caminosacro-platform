@@ -1,9 +1,18 @@
+import { centimos } from "@/lib/numeros";
+
+/**
+ * "1.040" o "1.696,50": los céntimos salen SOLO cuando los hay, y entonces los dos. Antes se
+ * redondeaba a euros enteros en todas partes y un total de 1.696,50 € se leía 1.697 € —en el
+ * contrato también—. `centimos` además evita el "-0 €" de los saldos.
+ */
+export function montoEs(n: number): string {
+  const v = centimos(Number(n) || 0);
+  const d = Number.isInteger(v) ? 0 : 2;
+  return new Intl.NumberFormat("es-ES", { minimumFractionDigits: d, maximumFractionDigits: d, useGrouping: "always" }).format(v);
+}
+
 export function eur(n: number) {
-  return new Intl.NumberFormat("es-ES", {
-    style: "currency",
-    currency: "EUR",
-    maximumFractionDigits: 0,
-  }).format(n);
+  return `${montoEs(n)}\u00a0€`; // espacio duro: el € no se queda solo en otro renglón
 }
 
 export function cop(n: number) {
@@ -29,14 +38,16 @@ export function trm(n: number) {
  * que además discrepaban entre el render del servidor y el del cliente.
  *
  * Los instantes completos (`timestamptz`, con hora y zona) siguen igual: ahí la zona sí
- * significa algo y convertirla a hora local es lo correcto.
+ * significa algo y se convierte a la hora de Bogotá.
  */
 export function fechaCorta(d: Date | string) {
   const date =
     typeof d === "string"
       ? new Date(/^\d{4}-\d{2}-\d{2}$/.test(d.trim()) ? `${d.trim()}T00:00:00` : d)
       : d;
-  return new Intl.DateTimeFormat("es-CO", { day: "2-digit", month: "short", year: "numeric" }).format(date);
+  // Un instante se dice en hora de Bogotá, lo pinte el servidor (UTC) o el navegador.
+  const suelta = typeof d === "string" && date.getTime() === new Date(`${d.trim()}T00:00:00`).getTime();
+  return new Intl.DateTimeFormat("es-CO", { day: "2-digit", month: "short", year: "numeric", ...(suelta ? {} : { timeZone: "America/Bogota" }) }).format(date);
 }
 
 export function hace(d: Date | string) {

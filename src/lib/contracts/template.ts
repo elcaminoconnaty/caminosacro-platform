@@ -20,6 +20,8 @@
 // le toca a quien camina se redacta como obligación de la empresa *respecto de* sus
 // viajeros: «EL CONTRATANTE se obliga a que cada uno de los viajeros… porte su pasaporte».
 
+import { hoyBogota, sumarDias } from "@/lib/fechas";
+import { montoEs } from "@/lib/format";
 export type ContractVariables = {
   codigo_cotizacion: string;
   viajero_nombre: string;
@@ -346,24 +348,18 @@ export const DEFAULT_NO_INCLUYE =
 
 // ---------- Cronograma de cuotas ----------
 
-function addDays(iso: string, days: number): string {
-  const d = new Date(iso + "T00:00:00");
-  d.setDate(d.getDate() + days);
-  return d.toISOString().slice(0, 10);
-}
-
 /**
  * Genera cuotas parejas entre hoy y la fecha límite (60 días antes del viaje).
  * La primera cuota vence hoy (confirma la reserva); la última nunca después del límite.
  */
 export function buildCronograma(totalEur: number, numCuotas: number, startDate: string | null): Cuota[] {
   const n = Math.max(2, Math.min(12, Math.round(numCuotas)));
-  const hoy = new Date().toISOString().slice(0, 10);
-  let limite = startDate ? addDays(startDate, -60) : addDays(hoy, 30 * (n - 1));
+  const hoy = hoyBogota();
+  let limite = startDate ? sumarDias(startDate, -60) : sumarDias(hoy, 30 * (n - 1));
   if (limite < hoy) limite = hoy;
 
-  const t0 = new Date(hoy + "T00:00:00").getTime();
-  const t1 = new Date(limite + "T00:00:00").getTime();
+  const t0 = Date.parse(`${hoy}T00:00:00Z`);
+  const t1 = Date.parse(`${limite}T00:00:00Z`);
   const paso = n > 1 ? (t1 - t0) / (n - 1) : 0;
 
   const base = Math.floor((totalEur / n) * 100) / 100;
@@ -387,7 +383,7 @@ const fmtFechaLarga = (iso: string) => {
   }
 };
 
-const fmtEur = (nu: number) => new Intl.NumberFormat("es-ES", { maximumFractionDigits: 2 }).format(nu);
+const fmtEur = montoEs;
 
 export function cronogramaTexto(plan: PaymentPlan): string {
   if (plan.type !== "financiado" || plan.cuotas.length === 0) return "";

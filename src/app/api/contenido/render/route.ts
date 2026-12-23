@@ -1,3 +1,4 @@
+import { sinAcceso } from "@/lib/seguridad/equipo";
 import { renderSlide } from "@/lib/contenido/render";
 import { SlideSchema } from "@/lib/contenido/tipos";
 import { esFormatoId, FORMATO_POR_DEFECTO } from "@/lib/contenido/formatos";
@@ -23,6 +24,8 @@ export const dynamic = "force-dynamic";
  * No está en PUBLIC_PATHS de src/proxy.ts, así que exige sesión como todo el dashboard.
  */
 export async function POST(request: Request) {
+  const no = await sinAcceso();
+  if (no) return no;
   let cuerpo: unknown;
   try {
     cuerpo = await request.json();

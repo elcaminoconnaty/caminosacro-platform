@@ -1,12 +1,15 @@
 "use server";
 
+import { documentoFirmable } from "@/lib/seguridad/rutas";
+import { COMPROBANTE, SOLO_PDF, leerArchivo, type ArchivoLeido } from "@/lib/seguridad/archivos";
+import { exigirEquipo } from "@/lib/seguridad/equipo";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { createCommercialClient } from "@/lib/supabase/server";
 import { mensajeError } from "@/lib/errors";
 import { congelarEntrega } from "@/lib/quotes/entregas";
 import { upsertCompany, companyDeFormData } from "@/lib/quotes/company";
-import { DEFAULT_STATUS, isQuoteStatus } from "@/lib/quoteStatus";
+import { isQuoteStatus } from "@/lib/quoteStatus";
 import { renderAndStoreQuotePdf } from "@/lib/quotes/pdf";
 import { rutaComprobantePago, rutaCotizacion, rutaDocumentoPilgrim, rutaRecibo, sinBucket } from "@/lib/storage/paths";
 import {
@@ -24,6 +27,11 @@ import { buscarHilos, outlookConfigurado } from "@/lib/email/outlook";
 import { duplicarCotizacion } from "@/lib/quotes/duplicar";
 import { MAX_OPCIONALES_EXTRA, opcionalesExtraDe, type OpcionalExtra } from "@/lib/quotes/opcionalesExtra";
 import { esEstadoVenta, registrarVentaMeta } from "@/lib/marketing/ventaMeta";
+import { leerNumeroDeCampo } from "@/lib/numeros";
+import { diasEntre, esFechaISO, hoyBogota } from "@/lib/fechas";
+import { recalcularCotizacion, sincronizarEstadoPorCobro } from "@/lib/quotes/recalcular";
+import { cobradoEur } from "@/lib/quotes/estadoCobro";
+import { COLUMNAS_EDITOR, huellaCotizacion } from "@/lib/quotes/huella";
 import { resolverPagoCliente, esMonedaPago, type MonedaPago } from "@/lib/quotes/pagoCliente";
 import {
   etapasCaminadas,
@@ -31,50 +39,6 @@ import {
   resumenItinerario,
   type EtapaItinerario,
 } from "@/lib/quotes/itinerario";
-
-/**
- * Mueve el estado de la venta según lo cobrado. Se llama después de cada alta, edición o
- * borrado de un pago del cliente.
- *
- * Existe porque registrar un pago NO cambiaba el estado: había que acordarse de moverlo a
- * mano en un desplegable, y la tarjeta que genera la documentación de viaje solo se dibujaba
- * si el estado decía «pago completo». O sea que un cliente que ya pagó no recibía sus
- * documentos porque la plataforma creía que no había pagado (§2.6). Le pasaba a CS-2026-004:
- * 970 de 970 € cobrados.
- *
- * Solo avanza, nunca retrocede por su cuenta más allá de lo que el dinero justifica, y no
- * toca los estados que son decisión de una persona: `cancelada` y `completada` se quedan
- * como están. `sin_enviar` tampoco se toca sin dinero de por medio: una cotización que nadie
- * ha mandado no pasa a «aceptada» sola.
- */
-async function sincronizarEstadoPorCobro(
-  supabase: Awaited<ReturnType<typeof createCommercialClient>>,
-  quoteId: string,
-) {
-  const [{ data: q }, { data: pagos }] = await Promise.all([
-    supabase.from("quotes").select("status,total_eur").eq("id", quoteId).maybeSingle(),
-    supabase.from("client_payments").select("amount_eur,amount,currency").eq("quote_id", quoteId),
-  ]);
-  if (!q) return;
-  // Estos dos los decide una persona, no el saldo.
-  if (q.status === "cancelada" || q.status === "completada") return;
-
-  const cobrado = (pagos ?? []).reduce((s, p) => {
-    const v = p.amount_eur ?? (p.currency === "EUR" ? p.amount : 0);
-    return s + (Number(v) || 0);
-  }, 0);
-  const total = Number(q.total_eur) || 0;
-
-  // Con un céntimo de margen: los redondeos de tasa no pueden dejar un viaje pagado
-  // figurando como "parcial" por dos céntimos.
-  const nuevo =
-    cobrado <= 0 ? null : total > 0 && cobrado >= total - 0.01 ? "pago_completo" : "pago_parcial";
-  if (!nuevo || nuevo === q.status) return;
-
-  await supabase.from("quotes").update({ status: nuevo }).eq("id", quoteId);
-  // Un pago es una venta aunque nadie haya marcado "aceptada" antes.
-  if (esEstadoVenta(nuevo)) await registrarVentaMeta(supabase, quoteId);
-}
 
 // Borra un archivo de Storage a partir de su ruta "bucket/archivo".
 async function removeStoragePath(
@@ -88,12 +52,12 @@ async function removeStoragePath(
   await supabase.storage.from(bucket).remove([filePath]).catch(() => {});
 }
 
-const num = (v: FormDataEntryValue | null) => {
-  if (v == null) return null;
-  const s = String(v).trim();
-  if (s === "") return null;
-  const n = Number(s.replace(",", "."));
-  return Number.isFinite(n) ? n : null;
+const num = leerNumeroDeCampo;
+
+/** La fecha del formulario, o hoy en Bogotá (nunca en UTC: de noche ya sería mañana). */
+const fechaDePago = (v: FormDataEntryValue | null) => {
+  const s = str(v);
+  return s && esFechaISO(s) ? s : hoyBogota();
 };
 
 const str = (v: FormDataEntryValue | null) => {
@@ -154,14 +118,48 @@ function regenerarPdfDespues(supabase: Awaited<ReturnType<typeof createCommercia
 }
 
 export async function updateQuote(id: string, formData: FormData) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   // Cómo está ahora, para saber después si de verdad cambió algo (ver más abajo).
-  const { data: antesRaw } = await supabase
+  const { data: antesRaw, error: leerErr } = await supabase
     .from("quotes")
-    .select("client_name,client_phone,client_email,route_id,route_name,start_date,end_date,people,modality,base_eur,season_supplement_eur,season_kind,season_supplement_included,cost_base_eur,season_supplement_cost_eur,valid_until,notes,price_blocks,rooms_json,manual_price_note,pdf_path")
+    .select([...COLUMNAS_EDITOR, "pdf_path", "status"].join(","))
     .eq("id", id)
     .maybeSingle();
-  const antes = (antesRaw ?? null) as Record<string, unknown> | null;
+  if (leerErr) return { error: mensajeError(leerErr) };
+  if (!antesRaw) return { error: "Esa cotización ya no existe." };
+  const antes = antesRaw as unknown as Record<string, unknown>;
+
+  // Alguien cambió la cotización mientras este formulario estaba abierto (ver huella.ts).
+  const huella = str(formData.get("huella"));
+  if (huella && huella !== huellaCotizacion(antes)) {
+    return {
+      error:
+        "La cotización cambió mientras la editabas (otra persona, u otra tarjeta de esta página). " +
+        "No se guardó nada para no pisar ese cambio: recarga la página y vuelve a hacer el tuyo.",
+    };
+  }
+
+  // Lo que no puede entrar a una cotización con plata detrás.
+  const gente = num(formData.get("people"));
+  if (gente == null || !Number.isInteger(gente) || gente < 1) return { error: "El número de personas tiene que ser 1 o más." };
+  for (const [campo, nombre] of [["total_eur", "La base"], ["cost_base_eur", "El costo Pilgrim"], ["season_supplement_eur", "El suplemento"], ["season_supplement_cost_eur", "El suplemento de Pilgrim"]] as const) {
+    const crudo = str(formData.get(campo));
+    const v = num(crudo);
+    if (crudo && v == null) return { error: `${nombre} no se entiende como número: «${crudo}».` };
+    if (v != null && v < 0) return { error: `${nombre} no puede ser negativa.` };
+  }
+  const inicio = str(formData.get("start_date"));
+  const fin = str(formData.get("end_date"));
+  for (const f of [inicio, fin, str(formData.get("valid_until"))]) if (f && !esFechaISO(f)) return { error: `La fecha «${f}» no existe.` };
+  if (inicio && fin && diasEntre(inicio, fin) < 0) return { error: "La fecha de fin es anterior a la de salida." };
+
+  // El estado solo se escribe si la persona lo cambió EN este formulario: si un pago lo movió
+  // desde otra pestaña, guardar un teléfono no puede devolverlo a como estaba al abrir.
+  const estadoElegido = str(formData.get("status"));
+  const estadoAlAbrir = str(formData.get("status_previo"));
+  if (estadoElegido && !isQuoteStatus(estadoElegido)) return { error: "Estado inválido." };
+  const cambiaEstado = !!estadoElegido && estadoElegido !== (estadoAlAbrir ?? antes.status);
   const newBase = num(formData.get("total_eur"));
   const seasonKindRaw = str(formData.get("season_kind"));
   const seasonKind = (seasonKindRaw === "high_season" || seasonKindRaw === "easter") ? seasonKindRaw : "regular";
@@ -197,7 +195,7 @@ export async function updateQuote(id: string, formData: FormData) {
     ...(formData.has("route_id") ? { route_id: str(formData.get("route_id")) } : {}),
     start_date: str(formData.get("start_date")),
     end_date: str(formData.get("end_date")),
-    people: num(formData.get("people")),
+    people: gente,
     modality: str(formData.get("modality")),
     base_eur: newBase, // base = ruta + alojamiento (sin suplemento ni opcionales)
     season_supplement_eur: num(formData.get("season_supplement_eur")) ?? 0,
@@ -207,7 +205,7 @@ export async function updateQuote(id: string, formData: FormData) {
     // Lado Pilgrim, espejo del lado cliente. `cost_eur` NO se escribe: es derivado.
     cost_base_eur: num(formData.get("cost_base_eur")),
     season_supplement_cost_eur: num(formData.get("season_supplement_cost_eur")) ?? 0,
-    status: str(formData.get("status")) || DEFAULT_STATUS,
+    ...(cambiaEstado ? { status: estadoElegido } : {}),
     valid_until: str(formData.get("valid_until")),
     notes: str(formData.get("notes")),
     price_blocks: priceBlocks,
@@ -241,7 +239,8 @@ export async function updateQuote(id: string, formData: FormData) {
   }
 
   // Recalcula total_eur y cost_eur: base + suplemento + opcionales de cada lado.
-  await supabase.rpc("recompute_quote_total", { p_quote_id: id });
+  const recalculo = await recalcularCotizacion(supabase, id);
+  if (cambiaEstado && esEstadoVenta(estadoElegido)) await registrarVentaMeta(supabase, id);
 
   // El PDF se regenera SOLO si cambió algo que sale en él.
   //
@@ -254,7 +253,7 @@ export async function updateQuote(id: string, formData: FormData) {
   // resto del parche sí, y `pdf_path` vacío fuerza la generación —una cotización sin PDF
   // todavía siempre lo necesita—.
   const cambiaElPdf =
-    !antes?.pdf_path ||
+    !antes.pdf_path ||
     (Object.keys(patch) as Array<keyof typeof patch>).some(
       // `manual_price_note` tampoco: es interna y no se dibuja en el documento.
       (k) => k !== "status" && k !== "manual_price_note" && !mismoValor(antes[k], patch[k]),
@@ -264,7 +263,8 @@ export async function updateQuote(id: string, formData: FormData) {
   revalidatePath(`/seguimiento/${id}`);
   revalidatePath("/seguimiento");
   revalidatePath("/calendario");
-  const aviso = [avisoEmpresa].filter(Boolean).join(" ");
+  revalidatePath("/finanzas");
+  const aviso = [recalculo.error, avisoEmpresa].filter(Boolean).join(" ");
   return aviso ? { ok: true as const, aviso } : { ok: true as const };
 }
 
@@ -277,6 +277,7 @@ export async function updateQuote(id: string, formData: FormData) {
  * los opcionales uno por uno. El detalle de qué se copia y qué no está en `duplicar.ts`.
  */
 export async function duplicateQuote(id: string) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const r = await duplicarCotizacion(supabase, id);
   if (!r.ok) return { error: r.error };
@@ -286,6 +287,7 @@ export async function duplicateQuote(id: string) {
 }
 
 export async function updateQuoteStatus(id: string, status: string) {
+  await exigirEquipo();
   if (!isQuoteStatus(status)) return { error: "Estado inválido" };
   const supabase = await createCommercialClient();
   const { error } = await supabase.from("quotes").update({ status }).eq("id", id);
@@ -317,16 +319,21 @@ export async function updateQuoteStatus(id: string, status: string) {
  * hay debajo de un error irreversible.
  */
 export async function deleteQuote(id: string) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
 
-  const [{ data: firmados }, { data: pagosCliente }, { data: pagosProveedor }] = await Promise.all([
+  const [firmadosR, clienteR, proveedorR] = await Promise.all([
     supabase.from("contracts").select("id").eq("quote_id", id).not("signed_at", "is", null),
     supabase.from("client_payments").select("id").eq("quote_id", id),
     supabase.from("provider_payments").select("id").eq("quote_id", id),
   ]);
 
-  const nFirmados = firmados?.length ?? 0;
-  const nPagos = (pagosCliente?.length ?? 0) + (pagosProveedor?.length ?? 0);
+  // Si no se pudo comprobar, no se borra: «no hay pagos» y «no pude leer los pagos» no son lo mismo.
+  const fallo = firmadosR.error ?? clienteR.error ?? proveedorR.error;
+  if (fallo) return { error: "No se pudo comprobar si hay contratos o pagos, así que no se borró nada. Inténtalo de nuevo." };
+
+  const nFirmados = firmadosR.data?.length ?? 0;
+  const nPagos = (clienteR.data?.length ?? 0) + (proveedorR.data?.length ?? 0);
   if (nFirmados > 0 || nPagos > 0) {
     // El motivo se dice con las cifras concretas: un "no se puede" a secas invita a buscar
     // la forma de saltárselo, y aquí la alternativa buena es real.
@@ -342,23 +349,33 @@ export async function deleteQuote(id: string) {
     };
   }
 
-  const { data: q } = await supabase
-    .from("quotes")
-    .select("pdf_path, hotels_pdf_path")
-    .eq("id", id)
-    .maybeSingle();
-  if (q) {
-    await removeStoragePath(supabase, q.pdf_path);
-    await removeStoragePath(supabase, q.hotels_pdf_path);
-  }
-  const { error } = await supabase.from("quotes").delete().eq("id", id);
+  // Los archivos se apuntan ANTES (el borrado en cascada se lleva las filas que dicen dónde
+  // están) y se quitan DESPUÉS: si el borrado falla, la cotización conserva sus documentos.
+  const [q, viajeros, contratos, documentos, dePilgrim, entregas] = await Promise.all([
+    supabase.from("quotes").select("pdf_path,hotels_pdf_path").eq("id", id).maybeSingle(),
+    supabase.from("quote_travelers").select("passport_path").eq("quote_id", id),
+    supabase.from("contracts").select("pdf_path,passport_path").eq("quote_id", id),
+    supabase.from("travel_docs").select("doc_pdf_path,insurance_pdf_path,luggage_tag_pdf_path,luggage_tag_original_path").eq("quote_id", id),
+    supabase.from("quote_pilgrim_files").select("storage_path").eq("quote_id", id),
+    supabase.from("quote_deliveries").select("pdf_path").eq("quote_id", id),
+  ]);
+  const errorLista = q.error ?? viajeros.error ?? contratos.error ?? documentos.error ?? dePilgrim.error ?? entregas.error;
+  if (errorLista) return { error: "No se pudo leer qué documentos tiene, así que no se borró nada. Inténtalo de nuevo." };
+  const rutas = [q.data, ...(viajeros.data ?? []), ...(contratos.data ?? []), ...(documentos.data ?? []), ...(dePilgrim.data ?? []), ...(entregas.data ?? [])]
+    .flatMap((fila) => Object.values((fila ?? {}) as Record<string, string | null>))
+    .filter((r): r is string => !!r);
+
+  const { data: borrada, error } = await supabase.from("quotes").delete().eq("id", id).select("id");
   if (error) return { error: mensajeError(error) };
+  if (!borrada?.length) return { error: "Esa cotización ya no existe." };
+  for (const r of new Set(rutas)) await removeStoragePath(supabase, r);
   revalidatePath("/seguimiento");
   revalidatePath("/calendario");
   return { ok: true };
 }
 
 export async function toggleQuoteOptional(quoteId: string, optionalId: string, on: boolean, peopleHint?: number | null) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const r = await alternarOpcional(supabase, quoteId, optionalId, on, peopleHint);
   if (r.error) return { error: r.error };
@@ -375,6 +392,7 @@ export async function toggleQuoteOptional(quoteId: string, optionalId: string, o
  * cualquier otro opcional. Ver la cabecera del bloque en @/lib/quotes/optionals.
  */
 export async function addCustomOptional(quoteId: string, datos: OpcionalLibre) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const r = await agregarOpcionalLibre(supabase, quoteId, datos);
   if (r.error) return { error: r.error };
@@ -386,6 +404,7 @@ export async function addCustomOptional(quoteId: string, datos: OpcionalLibre) {
 }
 
 export async function updateCustomOptional(quoteId: string, lineId: string, datos: OpcionalLibre) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const r = await editarOpcionalLibre(supabase, quoteId, lineId, datos);
   if (r.error) return { error: r.error };
@@ -397,6 +416,7 @@ export async function updateCustomOptional(quoteId: string, lineId: string, dato
 }
 
 export async function deleteCustomOptional(quoteId: string, lineId: string) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const r = await eliminarOpcionalLibre(supabase, quoteId, lineId);
   if (r.error) return { error: r.error };
@@ -408,6 +428,7 @@ export async function deleteCustomOptional(quoteId: string, lineId: string) {
 }
 
 export async function updateQuoteLineQuantity(quoteId: string, lineId: string, quantity: number) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const r = await cambiarCantidadOpcional(supabase, quoteId, lineId, quantity);
   if (r.error) return { error: r.error };
@@ -427,15 +448,13 @@ export async function updateQuoteLineQuantity(quoteId: string, lineId: string, q
 
 // Por debajo del bodySizeLimit de las server actions (15 MB en next.config.ts).
 const COMPROBANTE_MAX_BYTES = 10 * 1024 * 1024;
+type Comprobante = ArchivoLeido & { nombre: string };
 
-function comprobanteDe(formData: FormData): File | null | { error: string } {
+async function comprobanteDe(formData: FormData): Promise<Comprobante | null | { error: string }> {
   const file = formData.get("comprobante") as File | null;
   if (!file || typeof file === "string" || file.size === 0) return null;
-  if (file.size > COMPROBANTE_MAX_BYTES) return { error: `El comprobante "${file.name}" pesa más de 10 MB.` };
-  if (!file.type.startsWith("image/") && file.type !== "application/pdf") {
-    return { error: "El comprobante tiene que ser una imagen (pantallazo) o un PDF." };
-  }
-  return file;
+  const r = await leerArchivo(file, COMPROBANTE, COMPROBANTE_MAX_BYTES);
+  return r.ok ? { ...r.archivo, nombre: file.name || `comprobante.${r.archivo.ext}` } : { error: `Comprobante: ${r.error}` };
 }
 
 /** Sube el comprobante y devuelve su ruta con bucket, lista para guardar en la BD. */
@@ -443,24 +462,41 @@ async function subirComprobante(
   supabase: Awaited<ReturnType<typeof createCommercialClient>>,
   quoteId: string,
   de: "pilgrim" | "cliente",
-  file: File,
+  archivo: Comprobante,
 ): Promise<{ path: string } | { error: string }> {
   const { data: quote } = await supabase.from("quotes").select("code").eq("id", quoteId).maybeSingle();
   if (!quote) return { error: "Cotización no encontrada." };
-  const destino = rutaComprobantePago(quote.code, de, file.name || "comprobante.png");
+  const destino = rutaComprobantePago(quote.code, de, archivo.nombre);
   const { error } = await supabase.storage
     .from("comercial-docs")
-    .upload(sinBucket(destino), Buffer.from(await file.arrayBuffer()), {
-      contentType: file.type || "application/octet-stream",
+    .upload(sinBucket(destino), archivo.buffer, {
+      contentType: archivo.mime,
       upsert: false,
     });
   if (error) return { error: mensajeError(error) };
   return { path: destino };
 }
 
+function revalidarPago(quoteId: string) {
+  revalidatePath(`/seguimiento/${quoteId}`);
+  revalidatePath("/seguimiento");
+  revalidatePath("/finanzas");
+  revalidatePath("/calendario");
+}
+
+/** Lo que se le paga a Pilgrim siempre es en euros y siempre es más que cero. */
+function importePilgrim(formData: FormData): { eur: number } | { error: string } {
+  const eur = num(formData.get("amount_eur"));
+  if (eur == null) return { error: "El importe no se entiende como número. Escríbelo así: 1250.50" };
+  if (!(eur > 0)) return { error: "El importe del pago tiene que ser mayor que cero." };
+  return { eur };
+}
+
 export async function addClientPayment(id: string, formData: FormData) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
-  const amount = num(formData.get("amount")) ?? 0;
+  const amount = num(formData.get("amount"));
+  if (amount == null) return { error: "El importe no se entiende como número. Escríbelo así: 1250.50" };
   const monedaCruda = str(formData.get("currency")) || "EUR";
   const currency: MonedaPago = esMonedaPago(monedaCruda) ? monedaCruda : "EUR";
   const trm = num(formData.get("trm_eur_cop"));
@@ -472,7 +508,7 @@ export async function addClientPayment(id: string, formData: FormData) {
   if (!cuentas.ok) return { error: cuentas.error };
   const amountEur = cuentas.amountEur;
 
-  const file = comprobanteDe(formData);
+  const file = await comprobanteDe(formData);
   if (file && "error" in file) return { error: file.error };
   let proof_path: string | null = null;
   if (file) {
@@ -483,7 +519,7 @@ export async function addClientPayment(id: string, formData: FormData) {
 
   const { error } = await supabase.from("client_payments").insert({
     quote_id: id,
-    paid_at: str(formData.get("paid_at")) || new Date().toISOString().slice(0, 10),
+    paid_at: fechaDePago(formData.get("paid_at")),
     amount,
     currency,
     trm_eur_cop: trm,
@@ -499,16 +535,17 @@ export async function addClientPayment(id: string, formData: FormData) {
     await removeStoragePath(supabase, proof_path);
     return { error: mensajeError(error) };
   }
-  await sincronizarEstadoPorCobro(supabase, id);
-  revalidatePath(`/seguimiento/${id}`);
-  revalidatePath("/seguimiento");
-  revalidatePath("/calendario");
-  return cuentas.aviso ? { ok: true as const, aviso: cuentas.aviso } : { ok: true as const };
+  const estado = await sincronizarEstadoPorCobro(supabase, id);
+  revalidarPago(id);
+  const aviso = [cuentas.aviso, estado.error].filter(Boolean).join(" ");
+  return aviso ? { ok: true as const, aviso } : { ok: true as const };
 }
 
 export async function updateClientPayment(quoteId: string, paymentId: string, formData: FormData) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
-  const amount = num(formData.get("amount")) ?? 0;
+  const amount = num(formData.get("amount"));
+  if (amount == null) return { error: "El importe no se entiende como número. Escríbelo así: 1250.50" };
   const monedaCruda = str(formData.get("currency")) || "EUR";
   const currency: MonedaPago = esMonedaPago(monedaCruda) ? monedaCruda : "EUR";
   const trm = num(formData.get("trm_eur_cop"));
@@ -518,7 +555,7 @@ export async function updateClientPayment(quoteId: string, paymentId: string, fo
   if (!cuentas.ok) return { error: cuentas.error };
   const amountEur = cuentas.amountEur;
 
-  const file = comprobanteDe(formData);
+  const file = await comprobanteDe(formData);
   if (file && "error" in file) return { error: file.error };
   const quitar = formData.get("quitar_comprobante") === "1";
   // Si la columna aún no existe (0057 sin correr), esto da null y no pasa nada.
@@ -536,10 +573,10 @@ export async function updateClientPayment(quoteId: string, paymentId: string, fo
     proof_path = null;
   }
 
-  const { error } = await supabase
+  const { data: filas, error } = await supabase
     .from("client_payments")
     .update({
-      paid_at: str(formData.get("paid_at")) || new Date().toISOString().slice(0, 10),
+      paid_at: fechaDePago(formData.get("paid_at")),
       amount,
       currency,
       trm_eur_cop: trm,
@@ -551,24 +588,24 @@ export async function updateClientPayment(quoteId: string, paymentId: string, fo
       ...(proof_path !== undefined ? { proof_path } : {}),
     })
     .eq("id", paymentId)
-    .eq("quote_id", quoteId);
-  if (error) {
+    .eq("quote_id", quoteId)
+    .select("id");
+  if (error || !filas?.length) {
     if (file) await removeStoragePath(supabase, proof_path);
-    return { error: mensajeError(error) };
+    return { error: error ? mensajeError(error) : "Ese pago ya no existe. Recarga la página." };
   }
   // El anterior se borra solo cuando el renglón ya apunta al nuevo (o a nada).
   if (proof_path !== undefined && antes?.proof_path && antes.proof_path !== proof_path) {
     await removeStoragePath(supabase, antes.proof_path);
   }
-  await sincronizarEstadoPorCobro(supabase, quoteId);
-  revalidatePath(`/seguimiento/${quoteId}`);
-  revalidatePath("/seguimiento");
-  revalidatePath("/finanzas");
-  revalidatePath("/calendario");
-  return cuentas.aviso ? { ok: true as const, aviso: cuentas.aviso } : { ok: true as const };
+  const estado = await sincronizarEstadoPorCobro(supabase, quoteId);
+  revalidarPago(quoteId);
+  const aviso = [cuentas.aviso, estado.error].filter(Boolean).join(" ");
+  return aviso ? { ok: true as const, aviso } : { ok: true as const };
 }
 
 export async function deleteClientPayment(quoteId: string, paymentId: string) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const { data: pago } = await supabase
     .from("client_payments")
@@ -582,21 +619,21 @@ export async function deleteClientPayment(quoteId: string, paymentId: string) {
     .select("proof_path")
     .eq("id", paymentId)
     .maybeSingle();
-  const { error } = await supabase.from("client_payments").delete().eq("id", paymentId);
+  const { data: borrado, error } = await supabase.from("client_payments").delete().eq("id", paymentId).eq("quote_id", quoteId).select("id");
   if (error) return { error: mensajeError(error) };
+  if (!borrado?.length) return { error: "Ese pago ya no existe. Recarga la página." };
   await removeStoragePath(supabase, pago?.receipt_path);
   await removeStoragePath(supabase, soporte?.proof_path);
   // Borrar un pago también mueve el estado: si se quita el que completaba el total, la venta
   // no puede seguir diciendo «pago completo».
-  await sincronizarEstadoPorCobro(supabase, quoteId);
-  revalidatePath(`/seguimiento/${quoteId}`);
-  revalidatePath("/seguimiento");
-  revalidatePath("/calendario");
-  return { ok: true };
+  const estado = await sincronizarEstadoPorCobro(supabase, quoteId);
+  revalidarPago(quoteId);
+  return estado.error ? { ok: true as const, aviso: estado.error } : { ok: true as const };
 }
 
 // Genera (o regenera) el recibo PDF de un pago del cliente y lo deja en Storage.
 export async function generateClientReceipt(quoteId: string, paymentId: string) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const [{ data: quote }, { data: payments }] = await Promise.all([
     supabase
@@ -625,7 +662,7 @@ export async function generateClientReceipt(quoteId: string, paymentId: string) 
     receiptNumber = `REC-${quote.code}-${maxN + 1}`;
   }
 
-  const cobrado = (payments || []).reduce((acc, p) => acc + (Number(p.amount_eur) || 0), 0);
+  const cobrado = cobradoEur(payments || []);
   const saldo = (Number(quote.total_eur) || 0) - cobrado;
 
   const React = await import("react");
@@ -697,8 +734,11 @@ export async function generateClientReceipt(quoteId: string, paymentId: string) 
 // ver `comprobanteDe` y `subirComprobante` más arriba.
 
 export async function addProviderPayment(id: string, formData: FormData) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
-  const file = comprobanteDe(formData);
+  const importe = importePilgrim(formData);
+  if ("error" in importe) return { error: importe.error };
+  const file = await comprobanteDe(formData);
   if (file && "error" in file) return { error: file.error };
 
   let receipt_path: string | null = null;
@@ -710,8 +750,8 @@ export async function addProviderPayment(id: string, formData: FormData) {
 
   const { error } = await supabase.from("provider_payments").insert({
     quote_id: id,
-    paid_at: str(formData.get("paid_at")) || new Date().toISOString().slice(0, 10),
-    amount_eur: num(formData.get("amount_eur")) ?? 0,
+    paid_at: fechaDePago(formData.get("paid_at")),
+    amount_eur: importe.eur,
     invoice_number: str(formData.get("invoice_number")),
     account: str(formData.get("account")),
     notes: str(formData.get("notes")),
@@ -722,14 +762,16 @@ export async function addProviderPayment(id: string, formData: FormData) {
     await removeStoragePath(supabase, receipt_path);
     return { error: mensajeError(error) };
   }
-  revalidatePath(`/seguimiento/${id}`);
-  revalidatePath("/seguimiento");
+  revalidarPago(id);
   return { ok: true };
 }
 
 export async function updateProviderPayment(quoteId: string, paymentId: string, formData: FormData) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
-  const file = comprobanteDe(formData);
+  const importe = importePilgrim(formData);
+  if ("error" in importe) return { error: importe.error };
+  const file = await comprobanteDe(formData);
   if (file && "error" in file) return { error: file.error };
 
   const { data: antes } = await supabase
@@ -747,21 +789,22 @@ export async function updateProviderPayment(quoteId: string, paymentId: string, 
     receipt_path = null;
   }
 
-  const { error } = await supabase
+  const { data: filas, error } = await supabase
     .from("provider_payments")
     .update({
-      paid_at: str(formData.get("paid_at")) || new Date().toISOString().slice(0, 10),
-      amount_eur: num(formData.get("amount_eur")) ?? 0,
+      paid_at: fechaDePago(formData.get("paid_at")),
+      amount_eur: importe.eur,
       invoice_number: str(formData.get("invoice_number")),
       account: str(formData.get("account")),
       notes: str(formData.get("notes")),
       receipt_path,
     })
     .eq("id", paymentId)
-    .eq("quote_id", quoteId);
-  if (error) {
+    .eq("quote_id", quoteId)
+    .select("id");
+  if (error || !filas?.length) {
     if (file) await removeStoragePath(supabase, receipt_path);
-    return { error: mensajeError(error) };
+    return { error: error ? mensajeError(error) : "Ese pago ya no existe. Recarga la página." };
   }
   // El anterior se borra solo cuando el renglón ya apunta al nuevo (o a nada).
   if (antes?.receipt_path && antes.receipt_path !== receipt_path) {
@@ -774,21 +817,23 @@ export async function updateProviderPayment(quoteId: string, paymentId: string, 
 }
 
 export async function deleteProviderPayment(quoteId: string, paymentId: string) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const { data: pago } = await supabase
     .from("provider_payments")
     .select("receipt_path")
     .eq("id", paymentId)
     .maybeSingle();
-  const { error } = await supabase.from("provider_payments").delete().eq("id", paymentId);
+  const { data: borrado, error } = await supabase.from("provider_payments").delete().eq("id", paymentId).eq("quote_id", quoteId).select("id");
   if (error) return { error: mensajeError(error) };
+  if (!borrado?.length) return { error: "Ese pago ya no existe. Recarga la página." };
   await removeStoragePath(supabase, pago?.receipt_path);
-  revalidatePath(`/seguimiento/${quoteId}`);
-  revalidatePath("/seguimiento");
+  revalidarPago(quoteId);
   return { ok: true };
 }
 
 export async function getQuotePdfUrl(quoteId: string) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const { data: q } = await supabase.from("quotes").select("pdf_path").eq("id", quoteId).maybeSingle();
   if (!q?.pdf_path) return { url: null };
@@ -804,18 +849,20 @@ export async function getQuotePdfUrl(quoteId: string) {
  * archivo con ese nombre en vez de abrirlo en el navegador.
  */
 export async function getSignedUrl(storagePath: string, opts?: { download?: string }) {
+  await exigirEquipo();
   if (!storagePath) return { url: null };
   const supabase = await createCommercialClient();
-  const [bucket, ...rest] = storagePath.split("/");
-  const filePath = rest.join("/");
+  const doc = documentoFirmable(storagePath);
+  if (!doc) return { error: "Ese archivo no se puede abrir desde aquí." };
   const { data, error } = await supabase.storage
-    .from(bucket)
-    .createSignedUrl(filePath, 60 * 10, opts?.download ? { download: opts.download } : undefined);
+    .from(doc.bucket)
+    .createSignedUrl(doc.archivo, 60 * 10, opts?.download ? { download: opts.download } : undefined);
   if (error) return { error: mensajeError(error) };
   return { url: data.signedUrl };
 }
 
 export async function generateQuotePdf(quoteId: string) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const result = await renderAndStoreQuotePdf(supabase, quoteId);
   if (result.ok) revalidatePath(`/seguimiento/${quoteId}`);
@@ -843,6 +890,7 @@ export async function enviarCorreoCotizacion(
   quoteId: string,
   mensaje: { subject: string; body: string; pruebaEmail?: string },
 ): Promise<{ ok?: true; email?: string; error?: string }> {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const r = await enviarCorreoCliente(supabase, quoteId, mensaje);
   if (r.ok && !mensaje.pruebaEmail?.trim()) revalidatePath(`/seguimiento/${quoteId}`);
@@ -863,6 +911,7 @@ export async function enviarCorreoPilgrim(
   quoteId: string,
   mensaje: { subject: string; body: string; pruebaEmail?: string | null },
 ): Promise<{ ok?: true; email?: string; adjuntos?: number; confirmado?: boolean; enHilo?: boolean; error?: string }> {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const r = await enviarCorreoAPilgrim(supabase, quoteId, mensaje);
   // En prueba no se marca el expediente, así que tampoco hay nada que revalidar.
@@ -877,6 +926,7 @@ export async function enviarCorreoPilgrim(
 
 /** Los hilos del buzón con Pilgrim, primero los que nombran el código o al cliente. */
 export async function buscarHilosPilgrim(quoteId: string) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const [{ data: q }, ajustes] = await Promise.all([
     supabase.from("quotes").select("code,client_name").eq("id", quoteId).maybeSingle(),
@@ -892,6 +942,7 @@ export async function enlazarHiloPilgrim(
   quoteId: string,
   hilo: { threadId: string; messageId: string; subject: string },
 ) {
+  await exigirEquipo();
   if (!hilo.threadId || !hilo.messageId) return { error: "Elige un hilo." };
   const supabase = await createCommercialClient();
   const { error } = await supabase
@@ -909,6 +960,7 @@ export async function enlazarHiloPilgrim(
 }
 
 export async function desenlazarHiloPilgrim(quoteId: string) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const { error } = await supabase
     .from("quotes")
@@ -928,11 +980,11 @@ export async function desenlazarHiloPilgrim(quoteId: string) {
 // PDF ya generados siguen ahí y el borrado de una cotización sigue limpiándolos.
 
 export async function uploadQuotePdf(quoteId: string, formData: FormData) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const file = formData.get("file") as File | null;
-  if (!file || file.size === 0) return { error: "Sin archivo" };
-  if (file.type !== "application/pdf") return { error: "Solo PDFs" };
-  if (file.size > 20 * 1024 * 1024) return { error: "PDF demasiado grande (>20MB)" };
+  const leido = await leerArchivo(file, SOLO_PDF, 20 * 1024 * 1024);
+  if (!leido.ok) return { error: leido.error };
 
   const { data: q } = await supabase
     .from("quotes")
@@ -943,11 +995,7 @@ export async function uploadQuotePdf(quoteId: string, formData: FormData) {
 
   const pdfPath = rutaCotizacion(q.code, q.client_name, q.route_name);
 
-  if (q.pdf_path && q.pdf_path !== pdfPath) {
-    await removeStoragePath(supabase, q.pdf_path);
-  }
-
-  const buffer = await file.arrayBuffer();
+  const { buffer } = leido.archivo;
   const { error: upErr } = await supabase.storage
     .from("comercial-quotes")
     .upload(sinBucket(pdfPath), buffer, { contentType: "application/pdf", upsert: true, cacheControl: "no-cache" });
@@ -955,6 +1003,8 @@ export async function uploadQuotePdf(quoteId: string, formData: FormData) {
 
   const { error: dbErr } = await supabase.from("quotes").update({ pdf_path: pdfPath }).eq("id", quoteId);
   if (dbErr) return { error: mensajeError(dbErr) };
+  // El anterior se borra al final: si algo falla antes, la cotización conserva su PDF.
+  if (q.pdf_path && q.pdf_path !== pdfPath) await removeStoragePath(supabase, q.pdf_path);
 
   revalidatePath(`/seguimiento/${quoteId}`);
   return { ok: true };
@@ -970,7 +1020,13 @@ export async function uploadQuotePdf(quoteId: string, formData: FormData) {
 // cálculo. Filtrar de más obligaría a renombrar archivos para poder guardarlos.
 const PILGRIM_MAX_BYTES = 20 * 1024 * 1024;
 
+/** Un HTML o un SVG guardado como tal se ejecutaría al abrirlo: esos se guardan como descarga. */
+function mimeSeguro(tipo: string): string {
+  return !tipo || /html|xml|svg|javascript/i.test(tipo) ? "application/octet-stream" : tipo;
+}
+
 export async function subirDocumentoPilgrim(quoteId: string, formData: FormData) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const file = formData.get("file") as File | null;
   if (!file || file.size === 0) return { error: "Sin archivo." };
@@ -984,7 +1040,7 @@ export async function subirDocumentoPilgrim(quoteId: string, formData: FormData)
   const { error: upErr } = await supabase.storage
     .from("comercial-docs")
     .upload(sinBucket(destino), buf, {
-      contentType: file.type || "application/octet-stream",
+      contentType: mimeSeguro(file.type),
       upsert: false,
     });
   if (upErr) return { error: mensajeError(upErr) };
@@ -1013,6 +1069,7 @@ export async function editarDocumentoPilgrim(
   fileId: string,
   campos: { name?: string; kind?: string | null; notes?: string | null },
 ) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const parche: Record<string, string | null> = {};
   if (campos.name !== undefined) {
@@ -1023,13 +1080,14 @@ export async function editarDocumentoPilgrim(
   if (campos.kind !== undefined) parche.kind = campos.kind || null;
   if (campos.notes !== undefined) parche.notes = campos.notes?.trim() || null;
 
-  const { error } = await supabase.from("quote_pilgrim_files").update(parche).eq("id", fileId);
+  const { error } = await supabase.from("quote_pilgrim_files").update(parche).eq("id", fileId).eq("quote_id", quoteId);
   if (error) return { error: mensajeError(error) };
   revalidatePath(`/seguimiento/${quoteId}`);
   return { ok: true };
 }
 
 export async function eliminarDocumentoPilgrim(quoteId: string, fileId: string) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const { data: f } = await supabase
     .from("quote_pilgrim_files")
@@ -1037,7 +1095,7 @@ export async function eliminarDocumentoPilgrim(quoteId: string, fileId: string) 
     .eq("id", fileId)
     .maybeSingle();
 
-  const { error } = await supabase.from("quote_pilgrim_files").delete().eq("id", fileId);
+  const { error } = await supabase.from("quote_pilgrim_files").delete().eq("id", fileId).eq("quote_id", quoteId);
   if (error) return { error: mensajeError(error) };
   // Después del renglón: un archivo huérfano en Storage molesta menos que un renglón
   // apuntando a un archivo que ya no existe.
@@ -1062,6 +1120,7 @@ export async function eliminarDocumentoPilgrim(quoteId: string, fileId: string) 
  * en «Datos de la cotización» (es lo mismo que pasa con una ruta sin tarifas del año).
  */
 export async function guardarItinerarioCotizacion(quoteId: string, etapas: EtapaItinerario[]) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const caminadas = etapasCaminadas(etapas);
   if (caminadas.length === 0) {
@@ -1114,6 +1173,7 @@ export async function guardarItinerarioCotizacion(quoteId: string, etapas: Etapa
  * Reemplaza la lista entera; vacía = se borra la clave y las demás condiciones se conservan.
  */
 export async function guardarOpcionalesExtra(quoteId: string, items: OpcionalExtra[]) {
+  await exigirEquipo();
   const limpios = opcionalesExtraDe({ opcionales_extra: items });
   if (limpios.length > MAX_OPCIONALES_EXTRA) return { error: `Máximo ${MAX_OPCIONALES_EXTRA} servicios.` };
   if (limpios.some((o) => o.precio < 0)) return { error: "El precio no puede ser negativo." };
@@ -1138,6 +1198,7 @@ export async function guardarOpcionalesExtra(quoteId: string, items: OpcionalExt
  * fin. La fecha de fin se corre por la diferencia, así una fecha puesta a mano se respeta.
  */
 export async function guardarNochesIncluidas(quoteId: string, noches: number) {
+  await exigirEquipo();
   const n = Math.max(0, Math.min(14, Math.round(Number(noches) || 0)));
   const supabase = await createCommercialClient();
   const { data: quote } = await supabase
@@ -1175,6 +1236,7 @@ export async function guardarNochesIncluidas(quoteId: string, noches: number) {
  * sabe que esta cotización no pactó nada distinto.
  */
 export async function usarItinerarioDelCatalogo(quoteId: string) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const { data: quote } = await supabase
     .from("quotes")
@@ -1209,6 +1271,7 @@ export async function usarItinerarioDelCatalogo(quoteId: string) {
  * abrir el enlace queda congelado en este momento y ya no cambia si luego se regenera.
  */
 export async function registrarEntregaWhatsApp(quoteId: string, telefono: string) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const entrega = await congelarEntrega(supabase, quoteId, {
     canal: "whatsapp",

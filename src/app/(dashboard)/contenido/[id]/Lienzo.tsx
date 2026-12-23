@@ -163,7 +163,7 @@ export default function Lienzo({ formato, slide, indice, mostrarGuias }: LienzoP
         <span>
           {f.etiqueta} · {f.w}×{f.h}
         </span>
-        {f.zonaSegura && mostrarGuias && <span className="text-dorado-oscuro">· {f.zonaSegura.motivo}</span>}
+        {f.zonaSegura && mostrarGuias && <span className="text-dorado-texto">· {f.zonaSegura.motivo}</span>}
       </div>
     </div>
   );

@@ -4,6 +4,9 @@
 // token largo con vencimiento, validación de archivos y rate limit; y trazabilidad de las
 // autorizaciones (IP, dispositivo, fecha), que es lo que las hace valer.
 
+import { PASAPORTE, leerArchivo, type ArchivoLeido } from "@/lib/seguridad/archivos";
+import { ipDe } from "@/lib/seguridad/ip";
+import { superaLimite } from "@/lib/seguridad/limite";
 import { headers } from "next/headers";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { rutaPasaporte, sinBucket } from "@/lib/storage/paths";
@@ -11,28 +14,11 @@ import { rutaPasaporte, sinBucket } from "@/lib/storage/paths";
 export type ResultadoFicha = { ok: true } | { ok: false; error: string };
 
 const PASAPORTE_MAX_BYTES = 12 * 1024 * 1024;
-const PASAPORTE_TIPOS: Record<string, string> = {
-  "image/jpeg": "jpg",
-  "image/png": "png",
-  "image/webp": "webp",
-  "image/heic": "heic",
-  "image/heif": "heif",
-  "application/pdf": "pdf",
-};
 
 // Igual que en la firma: el cupo que manda es el del token, que es uno por viajero. El de
 // IP va holgado porque un grupo que llena las fichas junto sale con una sola IP pública.
 const RATE_TOKEN = { max: 10, windowMs: 60 * 60 * 1000 };
 const RATE_IP = { max: 150, windowMs: 60 * 60 * 1000 };
-const hits = new Map<string, number[]>();
-function superaLimite(clave: string, regla: { max: number; windowMs: number }): boolean {
-  const ahora = Date.now();
-  const previos = (hits.get(clave) ?? []).filter((t) => ahora - t < regla.windowMs);
-  previos.push(ahora);
-  hits.set(clave, previos);
-  if (hits.size > 5000) hits.clear();
-  return previos.length > regla.max;
-}
 
 const sino = (v: FormDataEntryValue | null): boolean => String(v ?? "") === "si";
 
@@ -40,7 +26,7 @@ export async function guardarFicha(token: string, formData: FormData): Promise<R
   if (!token || token.length < 32) return { ok: false, error: "Enlace no válido." };
 
   const cabeceras = await headers();
-  const ipCliente = (cabeceras.get("x-forwarded-for") ?? "").split(",")[0].trim() || null;
+  const ipCliente = ipDe(cabeceras);
   const ip = ipCliente ?? "desconocida";
   const userAgent = cabeceras.get("user-agent") ?? null;
   const excedeToken = superaLimite(`ficha:${token}`, RATE_TOKEN);
@@ -76,6 +62,9 @@ export async function guardarFicha(token: string, formData: FormData): Promise<R
   const pasaporte = formData.get("passport") as File | null;
 
   if (nombre.length < 5) return { ok: false, error: "Escribe tu nombre completo." };
+  if ([nombre, documento, email, telefono, nacimiento, nacionalidad, emergenciaNombre, emergenciaTel].some((x) => x.length > 200)) {
+    return { ok: false, error: "Hay un dato demasiado largo. Revísalo, por favor." };
+  }
   if (documento.length < 4) return { ok: false, error: "Escribe tu número de pasaporte." };
   if (!email.includes("@")) return { ok: false, error: "Escribe un correo válido." };
 
@@ -90,16 +79,15 @@ export async function guardarFicha(token: string, formData: FormData): Promise<R
   // subido el equipo, o puede estar volviendo a corregir un dato).
   let passportPath: string | null = (t.passport_path as string | null) ?? null;
   if (pasaporte && pasaporte.size > 0) {
-    const ext = PASAPORTE_TIPOS[pasaporte.type];
-    if (!ext) return { ok: false, error: "El pasaporte debe ser una imagen (JPG, PNG, HEIC) o un PDF." };
-    if (pasaporte.size > PASAPORTE_MAX_BYTES) return { ok: false, error: "El archivo del pasaporte supera 12 MB." };
+    const leido = await leerArchivo(pasaporte, PASAPORTE, PASAPORTE_MAX_BYTES);
+    if (!leido.ok) return { ok: false, error: `Pasaporte: ${leido.error}` };
+    const { buffer, ext, mime }: ArchivoLeido = leido.archivo;
 
     const { data: q } = await supabase.from("quotes").select("code").eq("id", t.quote_id).maybeSingle();
     const ruta = rutaPasaporte(String(q?.code || t.quote_id), ext);
-    const buffer = Buffer.from(await pasaporte.arrayBuffer());
     const { error: upErr } = await supabase.storage
       .from("comercial-passports")
-      .upload(sinBucket(ruta), buffer, { contentType: pasaporte.type, upsert: true, cacheControl: "no-cache" });
+      .upload(sinBucket(ruta), buffer, { contentType: mime, upsert: false, cacheControl: "no-cache" });
     if (upErr) {
       console.error("[ficha] subida de pasaporte falló:", upErr);
       return { ok: false, error: "No pudimos guardar tu pasaporte. Inténtalo de nuevo." };

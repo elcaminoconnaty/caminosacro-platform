@@ -1,4 +1,5 @@
 import type { ContractVariables } from "./template";
+import { eur } from "@/lib/format";
 
 /** "2.340" (formato es-ES del contrato) → 2340. */
 function numeroDelContrato(texto: string | undefined): number {
@@ -20,7 +21,7 @@ export function cifrasConjunto(v: ContractVariables, yo: string) {
   const fmt = (x: number) =>
     enPesos
       ? `${new Intl.NumberFormat("es-CO", { maximumFractionDigits: 0 }).format(x)} COP`
-      : `${new Intl.NumberFormat("es-ES", { maximumFractionDigits: 2 }).format(x)} €`;
+      : eur(x);
   return {
     total: fmt(total),
     cuota: fmt(total / n),

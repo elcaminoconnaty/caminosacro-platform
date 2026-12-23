@@ -11,7 +11,9 @@ import { marcarCotizacionEnviada } from "@/lib/quotes/marcarEnviada";
 import { DEFAULT_STATUS } from "@/lib/quoteStatus";
 import { mensajeError } from "@/lib/errors";
 import { firmarPdf } from "@/lib/quotes/pdfUrl";
-import { sumarDias, tarifarRuta } from "@/lib/quotes/tarifar";
+import { tarifarRuta } from "@/lib/quotes/tarifar";
+import { validezPorDefecto } from "@/lib/fechas";
+import { clienteDeCotizacion } from "@/lib/quotes/clienteDirectorio";
 import { admiteCamaExtra, precioCamaExtra } from "@/lib/quotes/precioPorPersona";
 import { VENTANA_ENVIO_REPETIDO_MS } from "@/lib/enviosRepetidos";
 import { columnasOrigen, type Origen } from "@/lib/marketing/origen";
@@ -202,22 +204,12 @@ export async function crearCotizacionWordPress(datos: SolicitudWordPress): Promi
     marketing_optin_at: ahora,
     terms_accepted_at: ahora,
   };
-  let clientId: string | null = null;
-  const { data: existente } = await supabase.from("clients").select("id").eq("phone", datos.phone).maybeSingle();
-  if (existente) {
-    clientId = existente.id;
-    await supabase
-      .from("clients")
-      .update({ full_name: datos.full_name, email: datos.email, ...consentimientos })
-      .eq("id", existente.id);
-  } else {
-    const { data: creado } = await supabase
-      .from("clients")
-      .insert({ full_name: datos.full_name, phone: datos.phone, email: datos.email, ...consentimientos })
-      .select("id")
-      .single();
-    clientId = creado?.id ?? null;
-  }
+  // Formulario público: no pisa el nombre ni el correo de quien ya está en el directorio.
+  const clientId = await clienteDeCotizacion(
+    supabase,
+    { nombre: datos.full_name, telefono: datos.phone, correo: datos.email, consentimientos },
+    { confiable: false },
+  );
 
   // 3. Cotización. La etiqueta de modalidad refleja el reparto real de habitaciones.
   const { data: code, error: codeErr } = await supabase.rpc("next_quote_code");
@@ -235,7 +227,7 @@ export async function crearCotizacionWordPress(datos: SolicitudWordPress): Promi
       route_name: route.name,
       start_date: datos.start_date,
       end_date: t.endDate,
-      valid_until: sumarDias(new Date().toISOString().slice(0, 10), 30),
+      valid_until: validezPorDefecto(),
       people: datos.people,
       modality: modalityLabel,
       base_eur: t.baseEur,

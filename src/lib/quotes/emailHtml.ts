@@ -11,7 +11,8 @@
  *
  * Sin `server-only`: armado de texto puro, previsualizable con un script.
  */
-import { COLORES, P, P_MINI, envolturaCorreo, esc, parrafos } from "@/lib/email/shell";
+import { eur as euros } from "@/lib/format";
+import { COLORES, P_MINI, envolturaCorreo, esc, parrafos } from "@/lib/email/shell";
 
 const { verde: VERDE, verdeM: VERDE_M, crema: CREMA, borde: BORDE, texto: TXT, suave: SEC } = COLORES;
 
@@ -47,9 +48,7 @@ function fechaLarga(d: string | null): string {
 
 function eur(n: number | null): string {
   if (n == null) return "";
-  return new Intl.NumberFormat("es-ES", {
-    style: "currency", currency: "EUR", maximumFractionDigits: 0,
-  }).format(n);
+  return euros(n);
 }
 
 /** Una fila de la ficha. Devuelve "" si no hay dato: media ficha vacía se ve peor que una corta. */

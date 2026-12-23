@@ -80,7 +80,7 @@ export async function GET(request: Request) {
   );
 
   // Cobrado y saldo solo de lo encontrado: es la pregunta que sigue casi siempre después de
-  // "buscá la de Fulano" — "¿y cuánto debe?".
+  // "busca la de Fulano" — "¿y cuánto debe?".
   const ids = encontradas.slice(0, limite).map((f) => f.id);
   const cobradoPorCotizacion = new Map<string, number>();
   if (ids.length) {

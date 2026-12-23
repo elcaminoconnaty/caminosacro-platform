@@ -1,6 +1,7 @@
 import "server-only";
 
 import { z } from "zod";
+import { hoyBogota } from "@/lib/fechas";
 import { createPublicSchemaClient } from "@/lib/supabase/server";
 import { createCommercialClient } from "@/lib/supabase/server";
 import { aJsonSchema, type Encargo } from "./encargo";
@@ -252,7 +253,7 @@ async function rutasSinPublicar(): Promise<string> {
 /** El tema editorial de esta semana, para que el blog e Instagram hablen de lo mismo. */
 async function temaDeLaSemana(): Promise<string> {
   const supabase = await createPublicSchemaClient();
-  const hoy = new Date().toISOString().slice(0, 10);
+  const hoy = hoyBogota();
   const { data, error } = await supabase
     .from("blog_calendario")
     .select("fecha,categoria,subcategoria,titulo,keyword")

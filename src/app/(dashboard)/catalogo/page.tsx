@@ -210,7 +210,7 @@ export default async function CatalogoPage({
       {error && (
         <div role="alert" className="rounded-md border border-amber-200 bg-amber-50 text-amber-900 px-4 py-3 text-sm">
           {error.message.includes("does not exist") || error.message.includes("schema") ? (
-            <>El schema <code className="font-mono">comercial</code> no está expuesto. Agregalo en Supabase Dashboard → API → Exposed schemas.</>
+            <>El schema <code className="font-mono">comercial</code> no está expuesto. Agrégalo en Supabase Dashboard → API → Exposed schemas.</>
           ) : (
             <>{mensajeError(error, "No se pudo cargar el catálogo.")}</>
           )}
@@ -244,7 +244,7 @@ export default async function CatalogoPage({
 
       <section>
         <h2 className="font-display text-xl text-bosque mb-1">Cartas de bienvenida</h2>
-        <p className="text-xs text-muted mb-3">Genéricas por ruta. Las descargás de aquí cuando un cliente confirma para adjuntar al correo.</p>
+        <p className="text-xs text-muted mb-3">Genéricas por ruta. Las descargas de aquí cuando un cliente confirma para adjuntar al correo.</p>
         <ResourcesList items={welcomeRes} />
       </section>
     </div>

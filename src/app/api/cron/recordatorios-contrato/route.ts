@@ -5,6 +5,7 @@ import { correoRecordatorioFirma } from "@/lib/contracts/correos";
 import { adjuntosContrato } from "@/lib/contracts/adjuntos";
 import { destinatarioContrato, saludoContrato, type ContractVariables } from "@/lib/contracts/template";
 import { sinBucket } from "@/lib/storage/paths";
+import { diasEntre, hoyBogota } from "@/lib/fechas";
 
 /**
  * POST /api/cron/recordatorios-contrato
@@ -48,18 +49,24 @@ function autorizado(request: Request): boolean {
   return timingSafeEqual(a, b);
 }
 
+/** Los días que faltan de verdad, no el hito que disparó el aviso. */
+function cuandoSale(dias: number): string {
+  if (dias <= 0) return "sale hoy";
+  return dias === 1 ? "sale mañana" : `sale en ${dias} días`;
+}
+
 /**
  * Asunto y primera línea según cuántas veces ya le hemos escrito — o según lo cerca que
  * esté la salida, que manda sobre todo lo demás: a cinco días de viajar, el número de
  * recordatorio que lleve da igual.
  */
-function tono(numero: number, primerNombre: string, ruta: string | null, hito: number | null) {
+function tono(numero: number, primerNombre: string, ruta: string | null, hito: number | null, dias: number | null) {
   const deRuta = ruta ? ` del ${ruta}` : "";
   if (hito != null) {
     return {
       etiqueta: hito <= 5 ? "Tu viaje sale en días y falta tu firma" : "Falta tu firma y el viaje se acerca",
       entrada:
-        `${primerNombre}, tu viaje${deRuta} sale en ${hito} días y todavía no tenemos tu contrato firmado. ` +
+        `${primerNombre}, tu viaje${deRuta} ${cuandoSale(dias ?? hito)} y todavía no tenemos tu contrato firmado. ` +
         `Es el último paso que falta de tu parte.`,
     };
   }
@@ -104,7 +111,7 @@ export async function POST(request: Request) {
   // sigue entrando por si le toca un hito de salida. El filtro se hace abajo.
   const { data: pendientes, error: consultaErr } = await supabase
     .from("contracts")
-    .select("id,quote_id,token,pdf_path,variables_json,sent_at,created_at,last_reminder_at,reminder_count,quotes(start_date)")
+    .select("id,quote_id,token,pdf_path,variables_json,sent_at,created_at,last_reminder_at,reminder_count,quotes(start_date,status)")
     .eq("status", "enviado")
     .not("token", "is", null)
     .order("created_at", { ascending: true });
@@ -120,7 +127,7 @@ export async function POST(request: Request) {
     .from("contract_signers")
     .select(
       "id,nombre,email,token,token_expires_at,sent_at,created_at,last_reminder_at,reminder_count," +
-        "contracts!inner(id,quote_id,status,pdf_path,variables_json,quotes(start_date))",
+        "contracts!inner(id,quote_id,status,pdf_path,variables_json,quotes(start_date,status))",
     )
     .is("signed_at", null)
     .not("token", "is", null)
@@ -184,7 +191,7 @@ export async function POST(request: Request) {
     if (!startDate) return null;
     const [a, m, d] = startDate.split("-").map(Number);
     if (!a || !m || !d) return null;
-    return Math.ceil((Date.UTC(a, m - 1, d) - ahora) / 86400000);
+    return diasEntre(hoyBogota(new Date(ahora)), startDate);
   }
 
   /**
@@ -210,8 +217,15 @@ export async function POST(request: Request) {
     return null;
   }
 
+  /** Una venta cancelada o ya cumplida no espera firma de nadie. */
+  const ventaCerrada = (c: { quotes?: unknown }): boolean => {
+    const q = (Array.isArray(c.quotes) ? c.quotes[0] : c.quotes) as { status?: string } | null | undefined;
+    return q?.status === "cancelada" || q?.status === "completada";
+  };
+
   const toca = todos
     .map((c) => {
+      if (ventaCerrada(c)) return null;
       const salida = salidaDe(c);
       const dias = diasParaSalir(salida);
 
@@ -224,10 +238,10 @@ export async function POST(request: Request) {
 
       const ultimoContacto = c.last_reminder_at ?? c.sent_at ?? c.created_at ?? null;
       const hito = hitoQueToca(salida, ultimoContacto);
-      if (hito != null) return { ...c, hito };
+      if (hito != null) return { ...c, hito, dias };
       const dentroDeLaEscalera = (c.reminder_count ?? 0) < MAX_RECORDATORIOS;
       const leToca = !!ultimoContacto && ultimoContacto < limite;
-      return dentroDeLaEscalera && leToca ? { ...c, hito: null as number | null } : null;
+      return dentroDeLaEscalera && leToca ? { ...c, hito: null as number | null, dias } : null;
     })
     .filter((c): c is NonNullable<typeof c> => c !== null);
 
@@ -252,7 +266,7 @@ export async function POST(request: Request) {
       // siquiera aplica. Pero sí avisa a reservas@, porque es de los que piden llamar.
       const esUltimo = hito == null && numero >= MAX_RECORDATORIOS;
       const primerNombre = (c.destinatario ? nombreParte.trim().split(/\s+/)[0] : saludoContrato(vars)) || "peregrino";
-      const { etiqueta, entrada } = tono(numero, primerNombre, vars.ruta_nombre, hito);
+      const { etiqueta, entrada } = tono(numero, primerNombre, vars.ruta_nombre, hito, c.dias);
       const url = `${base}/contrato/${c.token}`;
 
       // El enlace del correo nunca debe salir vencido: se le renuevan los 21 días. Al firmante
@@ -294,7 +308,7 @@ export async function POST(request: Request) {
         ruta: vars.ruta_nombre || null,
         fechaInicio: vars.fecha_inicio || null,
         personas: Number(vars.num_personas) || 1,
-        diasParaSalir: hito ?? null,
+        diasParaSalir: hito != null ? (c.dias ?? hito) : null,
       });
 
       const envio = await enviarCorreoContrato({
@@ -318,13 +332,13 @@ export async function POST(request: Request) {
         aviso: esUltimo || hito != null,
         aviso_subject:
           hito != null
-            ? `SALE EN ${hito} DIAS sin firmar: ${nombreParte} - ${code}${vars.ruta_nombre ? ` - ${vars.ruta_nombre}` : ""}`
+            ? `${cuandoSale(c.dias ?? hito).toUpperCase()} sin firmar: ${nombreParte} - ${code}${vars.ruta_nombre ? ` - ${vars.ruta_nombre}` : ""}`
             : esUltimo
               ? `ATENCION: ${nombreParte} no ha firmado - ${code}${vars.ruta_nombre ? ` - ${vars.ruta_nombre}` : ""}`
               : `Recordatorio ${numero} de ${MAX_RECORDATORIOS} enviado - ${code} - ${nombreParte}`,
         aviso_body: hito != null
           ? [
-              `Este viaje sale en ${hito} días y el contrato sigue SIN FIRMAR.`,
+              `Este viaje ${cuandoSale(c.dias ?? hito)} y el contrato sigue SIN FIRMAR.`,
               `Se le acaba de mandar un recordatorio, pero a esta altura conviene llamar.`,
               ``,
               `Contrato: ${code}`,

@@ -13,7 +13,7 @@ type Msg = {
 
 const horaLarga = (d: string | null) =>
   d
-    ? new Intl.DateTimeFormat("es-CO", { hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(d))
+    ? new Intl.DateTimeFormat("es-CO", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "America/Bogota" }).format(new Date(d))
     : "";
 
 export default async function ConvoDetail({ params }: { params: Promise<{ userId: string }> }) {

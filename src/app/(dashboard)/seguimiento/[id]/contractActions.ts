@@ -14,6 +14,8 @@
 // (`subirPasaporteViajero`). Las dos modalidades son excluyentes y hay guardas para que no
 // se mezclen: dos contratos vivos por el mismo viaje es un problema legal, no de UI.
 
+import { PASAPORTE, leerArchivo } from "@/lib/seguridad/archivos";
+import { exigirEquipo } from "@/lib/seguridad/equipo";
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { createCommercialClient } from "@/lib/supabase/server";
@@ -118,12 +120,13 @@ async function contratoDeOtraModalidad(
   quoteId: string,
   quiero: "viajero" | "empresa" | "conjunto",
 ): Promise<string | null> {
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from("contracts")
     .select("kind")
     .eq("quote_id", quoteId)
     .neq("kind", quiero)
     .limit(1);
+  if (error) return "No pude comprobar los contratos de esta cotización. Inténtalo de nuevo.";
   if (!data?.length) return null;
   const otra = data[0].kind as string;
   const nombre: Record<string, string> = {
@@ -140,12 +143,13 @@ async function conjuntoConFirmas(
   supabase: any,
   contractId: string,
 ): Promise<boolean> {
-  const { count } = await supabase
+  const { count, error } = await supabase
     .from("contract_signers")
     .select("id", { count: "exact", head: true })
     .eq("contract_id", contractId)
     .not("signed_at", "is", null);
-  return (count ?? 0) > 0;
+  // Si no se pudo saber, se asume que sí: tocar un texto ya firmado no tiene arreglo.
+  return !!error || (count ?? 0) > 0;
 }
 
 const YA_FIRMO_ALGUIEN =
@@ -185,13 +189,13 @@ async function persistirDatosEmpresa(
     .update({
       ...(v.empresa_razon_social ? { legal_name: v.empresa_razon_social } : {}),
       ...(v.empresa_nit ? { nit: v.empresa_nit } : {}),
-      address: v.empresa_direccion || null,
-      city: v.empresa_ciudad || null,
-      email: v.empresa_email || null,
-      phone: v.empresa_telefono || null,
-      rep_name: v.rep_nombre || null,
-      rep_document_type: v.rep_tipo_documento || null,
-      rep_document_number: v.rep_documento || null,
+      address: v.empresa_direccion || undefined,
+      city: v.empresa_ciudad || undefined,
+      email: v.empresa_email || undefined,
+      phone: v.empresa_telefono || undefined,
+      rep_name: v.rep_nombre || undefined,
+      rep_document_type: v.rep_tipo_documento || undefined,
+      rep_document_number: v.rep_documento || undefined,
     })
     .eq("id", companyId);
 }
@@ -211,6 +215,7 @@ export async function saveTravelers(
   quoteId: string,
   filas: TravelerInput[],
 ): Promise<{ ok?: true; aviso?: string; error?: string }> {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
 
   const limpias = filas
@@ -218,24 +223,23 @@ export async function saveTravelers(
     .filter((f) => f.full_name.length > 0);
   if (limpias.length === 0) return { error: "Hace falta al menos un viajero con nombre." };
 
-  const { data: actuales } = await supabase
-    .from("quote_travelers")
-    .select("id,position")
-    .eq("quote_id", quoteId);
-  const { data: conContrato } = await supabase
-    .from("contracts")
-    .select("id,traveler_id,kind,status")
-    .eq("quote_id", quoteId);
+  const [{ data: actuales, error: eActuales }, { data: conContrato, error: eContratos }] = await Promise.all([
+    supabase.from("quote_travelers").select("id,position").eq("quote_id", quoteId),
+    supabase.from("contracts").select("id,traveler_id,kind,status").eq("quote_id", quoteId),
+  ]);
+  // Sin saber quién tiene contrato no se borra a nadie: el borrado arrastra el contrato.
+  if (eActuales || eContratos) return { error: "No pude comprobar los contratos de este viaje, así que no cambié nada. Inténtalo de nuevo." };
   const protegidos = new Set(
     (conContrato || []).map((c) => c.traveler_id as string | null).filter(Boolean) as string[],
   );
   // En el contrato conjunto cada viajero es firmante: tampoco se le puede borrar sin más.
   const conjunto = (conContrato || []).find((c) => c.kind === "conjunto");
   if (conjunto) {
-    const { data: firmantes } = await supabase
+    const { data: firmantes, error: eFirmantes } = await supabase
       .from("contract_signers")
       .select("traveler_id")
       .eq("contract_id", conjunto.id);
+    if (eFirmantes) return { error: "No pude comprobar quién firma el contrato conjunto, así que no cambié nada. Inténtalo de nuevo." };
     for (const f of firmantes || []) protegidos.add(f.traveler_id as string);
   }
 
@@ -273,7 +277,7 @@ export async function saveTravelers(
   const borrables = aBorrar.filter((id) => !protegidos.has(id));
 
   if (borrables.length > 0) {
-    const { error } = await supabase.from("quote_travelers").delete().in("id", borrables);
+    const { error } = await supabase.from("quote_travelers").delete().eq("quote_id", quoteId).in("id", borrables);
     if (error) return { error: mensajeError(error) };
   }
 
@@ -292,7 +296,7 @@ export async function saveTravelers(
       updated_at: new Date().toISOString(),
     };
     if (f.id) {
-      const { error } = await supabase.from("quote_travelers").update(patch).eq("id", f.id);
+      const { error } = await supabase.from("quote_travelers").update(patch).eq("id", f.id).eq("quote_id", quoteId);
       if (error) return { error: mensajeError(error) };
     } else {
       const { error } = await supabase.from("quote_travelers").insert(patch);
@@ -313,6 +317,7 @@ export async function saveTravelers(
 
 /** Precarga tantas filas vacías como personas tenga la cotización. */
 export async function seedTravelersFromQuote(quoteId: string): Promise<{ ok?: true; error?: string }> {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const { data: quote } = await supabase
     .from("quotes")
@@ -363,6 +368,7 @@ export async function setOrgSigner(
   contractId: string,
   slug: string,
 ): Promise<{ ok?: true; error?: string }> {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const { data: c } = await supabase
     .from("contracts")
@@ -382,7 +388,7 @@ export async function setOrgSigner(
   const { error } = await supabase
     .from("contracts")
     .update({ org_signer: f.slug, variables_json: variables })
-    .eq("id", c.id);
+    .eq("id", c.id).neq("status", "firmado");
   if (error) return { error: mensajeError(error) };
 
   revalidatePath(`/seguimiento/${c.quote_id}`);
@@ -401,6 +407,7 @@ export async function enviarFichaViajero(
   travelerId: string,
   opts: { pruebaEmail?: string | null } = {},
 ): Promise<{ ok?: true; url?: string; emailEnviado?: boolean; error?: string }> {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const { data: t } = await supabase
     .from("quote_travelers")
@@ -492,6 +499,7 @@ export async function enviarFichasATodos(
   quoteId: string,
   opts: { pruebaEmail?: string | null } = {},
 ): Promise<{ ok?: true; enviados?: number; fallos?: string[]; error?: string }> {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const { data: travelers } = await supabase
     .from("quote_travelers")
@@ -520,6 +528,7 @@ export async function setOrgSignerForQuote(
   quoteId: string,
   slug: string,
 ): Promise<{ ok?: true; actualizados?: number; omitidos?: number; error?: string }> {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const { data: contratos } = await supabase
     .from("contracts")
@@ -547,25 +556,16 @@ export async function setOrgSignerForQuote(
 // los adjuntos en las dos modalidades.
 
 const PASAPORTE_MAX_BYTES = 12 * 1024 * 1024;
-const PASAPORTE_TIPOS: Record<string, string> = {
-  "image/jpeg": "jpg",
-  "image/png": "png",
-  "image/webp": "webp",
-  "image/heic": "heic",
-  "image/heif": "heif",
-  "application/pdf": "pdf",
-};
-
 export async function subirPasaporteViajero(
   travelerId: string,
   formData: FormData,
 ): Promise<{ ok?: true; error?: string }> {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const archivo = formData.get("pasaporte") as File | null;
-  if (!archivo || archivo.size === 0) return { error: "No llegó ningún archivo." };
-  const ext = PASAPORTE_TIPOS[archivo.type];
-  if (!ext) return { error: "El pasaporte debe ser una imagen (JPG, PNG, WebP) o un PDF." };
-  if (archivo.size > PASAPORTE_MAX_BYTES) return { error: "El archivo supera 12 MB." };
+  const leido = await leerArchivo(archivo, PASAPORTE, PASAPORTE_MAX_BYTES);
+  if (!leido.ok) return { error: leido.error };
+  const { buffer, ext, mime } = leido.archivo;
 
   const { data: t } = await supabase
     .from("quote_travelers")
@@ -579,10 +579,9 @@ export async function subirPasaporteViajero(
 
   // `rutaPasaporte` ya lleva marca de tiempo: subir uno nuevo no pisa el anterior.
   const ruta = rutaPasaporte(code, ext);
-  const buffer = Buffer.from(await archivo.arrayBuffer());
   const { error: upErr } = await supabase.storage
     .from("comercial-passports")
-    .upload(sinBucket(ruta), buffer, { contentType: archivo.type, upsert: true, cacheControl: "no-cache" });
+    .upload(sinBucket(ruta), buffer, { contentType: mime, upsert: false, cacheControl: "no-cache" });
   if (upErr) return { error: mensajeError(upErr, "No se pudo guardar el pasaporte.") };
 
   const { error } = await supabase
@@ -601,6 +600,7 @@ export async function subirPasaporteViajero(
  * (`contracts.passport_path` sigue apuntándole).
  */
 export async function quitarPasaporteViajero(travelerId: string): Promise<{ ok?: true; error?: string }> {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const { data: t } = await supabase
     .from("quote_travelers")
@@ -631,6 +631,7 @@ export async function createCompanyContract(
   plan: PaymentPlan,
   signerSlug?: string | null,
 ): Promise<{ ok?: true; error?: string }> {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
 
   const { data: quote } = await supabase.from("quotes").select("company_id").eq("id", quoteId).maybeSingle();
@@ -735,6 +736,7 @@ function datosEmpresaDe(v: ContractVariables): Partial<ContractVariables> {
 export async function refreshCompanyTravelers(
   contractId: string,
 ): Promise<{ ok?: true; viajeros?: number; error?: string }> {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const { data: c } = await supabase
     .from("contracts")
@@ -748,7 +750,7 @@ export async function refreshCompanyTravelers(
   }
 
   const viajeros = await buildTravelersAnexo(supabase, c.quote_id as string);
-  const { error } = await supabase.from("contracts").update({ travelers_json: viajeros }).eq("id", c.id);
+  const { error } = await supabase.from("contracts").update({ travelers_json: viajeros }).eq("id", c.id).neq("status", "firmado");
   if (error) return { error: mensajeError(error) };
 
   revalidatePath(`/seguimiento/${c.quote_id}`);
@@ -764,6 +766,7 @@ export async function refreshContractVariables(
   quoteId: string,
   travelerId?: string | null,
 ): Promise<{ variables?: ContractVariables; error?: string }> {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   let seed = null;
   if (travelerId) {
@@ -791,6 +794,7 @@ export async function createContractForTraveler(
   plan: PaymentPlan,
   signerSlug?: string | null,
 ): Promise<{ ok?: true; error?: string }> {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
 
   const choque = await contratoDeOtraModalidad(supabase, quoteId, "viajero");
@@ -851,6 +855,7 @@ export async function createAllContracts(
   plan: PaymentPlan,
   signerSlug?: string | null,
 ): Promise<{ ok?: true; creados?: number; error?: string }> {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const { data: travelers } = await supabase
     .from("quote_travelers")
@@ -875,6 +880,7 @@ export async function saveContract(
   variables: ContractVariables,
   plan: PaymentPlan,
 ): Promise<{ ok?: true; error?: string }> {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const { data: c } = await supabase
     .from("contracts")
@@ -897,7 +903,8 @@ export async function saveContract(
     const { error } = await supabase
       .from("contracts")
       .update({ variables_json: selladas, payment_plan_json: plan })
-      .eq("id", c.id);
+      .eq("id", c.id)
+      .neq("status", "firmado");
     if (error) return { error: mensajeError(error) };
     revalidatePath(`/seguimiento/${c.quote_id}`);
     return { ok: true };
@@ -907,7 +914,8 @@ export async function saveContract(
   const { error } = await supabase
     .from("contracts")
     .update({ variables_json: selladas, payment_plan_json: plan })
-    .eq("id", c.id);
+    .eq("id", c.id)
+    .neq("status", "firmado");
   if (error) return { error: mensajeError(error) };
 
   // En el contrato de empresa lo editado vuelve a la ficha de la empresa, que es el
@@ -924,10 +932,10 @@ export async function saveContract(
     .from("quote_travelers")
     .update({
       full_name: variables.viajero_nombre,
-      email: variables.viajero_email || null,
-      phone: variables.viajero_telefono || null,
-      document_type: variables.viajero_tipo_documento || null,
-      document_number: variables.viajero_documento || null,
+      email: variables.viajero_email || undefined,
+      phone: variables.viajero_telefono || undefined,
+      document_type: variables.viajero_tipo_documento || undefined,
+      document_number: variables.viajero_documento || undefined,
       updated_at: new Date().toISOString(),
     })
     .eq("id", c.traveler_id as string);
@@ -950,6 +958,7 @@ export async function applySharedToAll(
   shared: ContractVariables,
   plan: PaymentPlan,
 ): Promise<{ ok?: true; actualizados?: number; omitidos?: number; error?: string }> {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const { data: contratos } = await supabase
     .from("contracts")
@@ -982,7 +991,8 @@ export async function applySharedToAll(
         variables_json: await conFirmante(supabase, c.org_signer as string | null, merged),
         payment_plan_json: plan,
       })
-      .eq("id", c.id);
+      .eq("id", c.id)
+      .neq("status", "firmado");
     if (error) return { error: mensajeError(error) };
     actualizados++;
   }
@@ -1001,9 +1011,9 @@ async function persistirDatosCliente(
   await supabase
     .from("clients")
     .update({
-      document_type: variables.viajero_tipo_documento || null,
-      document_number: variables.viajero_documento || null,
-      address: variables.viajero_direccion || null,
+      document_type: variables.viajero_tipo_documento || undefined,
+      document_number: variables.viajero_documento || undefined,
+      address: variables.viajero_direccion || undefined,
     })
     .eq("id", q.client_id);
 }
@@ -1013,6 +1023,7 @@ async function persistirDatosCliente(
 export async function generateContractPdf(
   contractId: string,
 ): Promise<{ ok?: true; url?: string; error?: string }> {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const { data: c } = await supabase
     .from("contracts")
@@ -1091,6 +1102,7 @@ export async function sendContractLink(
   contractId: string,
   opts: { email: boolean; pruebaEmail?: string | null },
 ): Promise<{ ok?: true; url?: string; emailEnviado?: boolean; error?: string }> {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const { data: c } = await supabase
     .from("contracts")
@@ -1129,7 +1141,7 @@ export async function sendContractLink(
       token_expires_at: expires,
       ...(opts.email ? {} : { status: "enviado" }),
     })
-    .eq("id", c.id);
+    .eq("id", c.id).neq("status", "firmado");
   if (error) return { error: mensajeError(error) };
 
   const h = await headers();
@@ -1232,7 +1244,7 @@ export async function sendContractLink(
           last_reminder_at: null,
           reminder_count: 0,
         })
-        .eq("id", c.id);
+        .eq("id", c.id).neq("status", "firmado");
       // Que esto falle no invalida un correo que ya salió: se avisa y se sigue. Lo peor que
       // pasa es que el contrato se quede sin entrar en la escalera de recordatorios.
       if (errEstado) console.error("[sendContractLink] el correo salió pero no pude marcar enviado:", errEstado);
@@ -1251,6 +1263,7 @@ export async function sendAllContractLinks(
   quoteId: string,
   opts: { pruebaEmail?: string | null },
 ): Promise<{ ok?: true; enviados?: number; fallos?: string[]; error?: string }> {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const { data: contratos } = await supabase
     .from("contracts")
@@ -1294,6 +1307,7 @@ export async function sendAllContractLinks(
 
 /** Anula el link de firma (invalida el token). */
 export async function revokeContractLink(contractId: string): Promise<{ ok?: true; error?: string }> {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const { data: c } = await supabase
     .from("contracts")
@@ -1305,7 +1319,7 @@ export async function revokeContractLink(contractId: string): Promise<{ ok?: tru
   const { error } = await supabase
     .from("contracts")
     .update({ token: null, token_expires_at: null, status: "borrador" })
-    .eq("id", c.id);
+    .eq("id", c.id).neq("status", "firmado");
   if (error) return { error: mensajeError(error) };
   revalidatePath(`/seguimiento/${c.quote_id}`);
   return { ok: true };
@@ -1366,7 +1380,7 @@ async function partesDeLaCotizacion(
   supabase: any,
   quoteId: string,
 ): Promise<{ viajeros: ViajeroConjunto[]; partes: ParteContrato[] } | { error: string }> {
-  const [{ data: quote }, { data: filas }] = await Promise.all([
+  const [{ data: quote, error: eQuote }, { data: filas, error: eFilas }] = await Promise.all([
     supabase.from("quotes").select("people").eq("id", quoteId).maybeSingle(),
     supabase
       .from("quote_travelers")
@@ -1374,6 +1388,7 @@ async function partesDeLaCotizacion(
       .eq("quote_id", quoteId)
       .order("position"),
   ]);
+  if (eQuote || eFilas) return { error: "No pude leer la cotización o sus viajeros. Inténtalo de nuevo." };
   const viajeros = (filas ?? []) as ViajeroConjunto[];
   const personas = Number(quote?.people) || 0;
 
@@ -1453,16 +1468,18 @@ export async function createJointContract(
   plan: PaymentPlan,
   signerSlug?: string | null,
 ): Promise<{ ok?: true; borrados?: number; error?: string }> {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
 
   const { data: quote } = await supabase.from("quotes").select("company_id").eq("id", quoteId).maybeSingle();
   if (!quote) return { error: "La cotización no existe." };
   if (quote.company_id) return { error: "Esta cotización la contrata una empresa: su contrato es el de empresa." };
 
-  const { data: existentes } = await supabase
+  const { data: existentes, error: eExistentes } = await supabase
     .from("contracts")
     .select("id,kind,status,token")
     .eq("quote_id", quoteId);
+  if (eExistentes) return { error: "No pude comprobar los contratos de este viaje. Inténtalo de nuevo." };
   if ((existentes ?? []).some((c) => c.kind === "conjunto")) return { ok: true };
   if ((existentes ?? []).some((c) => c.kind === "empresa")) {
     return { error: "Esta cotización ya tiene un contrato de empresa. Anúlalo antes de cambiar de modalidad." };
@@ -1489,7 +1506,7 @@ export async function createJointContract(
 
   const borradores = (existentes ?? []).map((c) => c.id as string);
   if (borradores.length > 0) {
-    const { error: delErr } = await supabase.from("contracts").delete().in("id", borradores);
+    const { error: delErr } = await supabase.from("contracts").delete().in("id", borradores).neq("status", "firmado");
     if (delErr) return { error: mensajeError(delErr, "No pude quitar los borradores por viajero.") };
   }
 
@@ -1533,6 +1550,7 @@ export async function createJointContract(
  * autorización de imagen) y ajusta los firmantes. Solo mientras nadie haya firmado.
  */
 export async function refreshJointParties(contractId: string): Promise<{ ok?: true; error?: string }> {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const { data: c } = await supabase
     .from("contracts")
@@ -1549,13 +1567,14 @@ export async function refreshJointParties(contractId: string): Promise<{ ok?: tr
   const { error } = await supabase
     .from("contracts")
     .update({ variables_json: variablesConjunto(previas, r.partes) })
-    .eq("id", c.id);
+    .eq("id", c.id).neq("status", "firmado");
   if (error) return { error: mensajeError(error) };
 
-  const { data: actuales } = await supabase
+  const { data: actuales, error: eActuales } = await supabase
     .from("contract_signers")
     .select("id,traveler_id")
     .eq("contract_id", c.id);
+  if (eActuales) return { error: mensajeError(eActuales) };
   const porViajero = new Map((actuales ?? []).map((s) => [s.traveler_id as string, s.id as string]));
   const siguen = new Set(r.viajeros.map((t) => t.id));
   const sobran = (actuales ?? []).filter((s) => !siguen.has(s.traveler_id as string)).map((s) => s.id as string);
@@ -1575,6 +1594,7 @@ export async function refreshJointParties(contractId: string): Promise<{ ok?: tr
 
 /** Borra el contrato conjunto para volver a los contratos por viajero. Solo si nadie firmó. */
 export async function deleteJointContract(contractId: string): Promise<{ ok?: true; error?: string }> {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const { data: c } = await supabase
     .from("contracts")
@@ -1585,7 +1605,7 @@ export async function deleteJointContract(contractId: string): Promise<{ ok?: tr
   if (c.status === "firmado" || (await conjuntoConFirmas(supabase, c.id as string))) {
     return { error: "Ya firmó al menos una persona: el contrato no se puede borrar desde aquí." };
   }
-  const { error } = await supabase.from("contracts").delete().eq("id", c.id);
+  const { error } = await supabase.from("contracts").delete().eq("id", c.id).neq("status", "firmado");
   if (error) return { error: mensajeError(error) };
   revalidatePath(`/seguimiento/${c.quote_id}`);
   return { ok: true };
@@ -1602,6 +1622,7 @@ export async function sendJointLink(
   signerId: string,
   opts: { email: boolean; pruebaEmail?: string | null },
 ): Promise<{ ok?: true; url?: string; emailEnviado?: boolean; error?: string }> {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const { data: s } = await supabase
     .from("contract_signers")
@@ -1649,7 +1670,7 @@ export async function sendJointLink(
         sent_at: (c.sent_at as string | null) ?? new Date(ahora).toISOString(),
         token_expires_at: vence,
       })
-      .eq("id", c.id);
+      .eq("id", c.id).neq("status", "firmado");
   };
   // Sin correo el enlace lo manda Nico a mano: ya está en la calle, así que corre el plazo.
   if (!opts.email) await arrancarPlazo();
@@ -1729,6 +1750,7 @@ export async function sendJointLink(
 
 /** Anula el enlace de un firmante. Si ya nadie tiene enlace, el contrato vuelve a revisión. */
 export async function revokeJointLink(signerId: string): Promise<{ ok?: true; error?: string }> {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const { data: s } = await supabase
     .from("contract_signers")
@@ -1760,6 +1782,7 @@ export async function revokeJointLink(signerId: string): Promise<{ ok?: true; er
  * terminó (se cayó el render o la subida). Es la misma función que corre al firmar el último.
  */
 export async function sealJointContract(contractId: string): Promise<{ ok?: true; mensaje?: string; error?: string }> {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const r = await sellarContratoConjunto(supabase, contractId);
   if (!r.ok) return { error: r.error };

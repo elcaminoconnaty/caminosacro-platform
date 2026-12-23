@@ -1,5 +1,8 @@
 "use server";
 
+import { documentoFirmable } from "@/lib/seguridad/rutas";
+import { FOTO, leerArchivo } from "@/lib/seguridad/archivos";
+import { exigirEquipo } from "@/lib/seguridad/equipo";
 import { revalidatePath } from "next/cache";
 import { createCommercialClient } from "@/lib/supabase/server";
 import { mensajeError } from "@/lib/errors";
@@ -36,6 +39,7 @@ function texto(fd: FormData, campo: string): string | null {
 }
 
 export async function guardarHotel(id: string | null, formData: FormData) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const name = texto(formData, "name");
   if (!name) return { error: "El hotel necesita un nombre." };
@@ -85,6 +89,7 @@ export async function guardarHotel(id: string | null, formData: FormData) {
  * pierde es el vínculo, y esa noche vuelve a quedar sin hotel asignado.
  */
 export async function eliminarHotel(id: string) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
 
   const { data: h } = await supabase.from("hotels").select("photos").eq("id", id).maybeSingle();
@@ -112,6 +117,7 @@ export async function eliminarHotel(id: string) {
  * pasó: perder las tres porque la tercera estaba en HEIC sería peor que quedarse con dos.
  */
 export async function subirFotoHotel(id: string, formData: FormData) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const archivos = formData
     .getAll("file")
@@ -134,20 +140,16 @@ export async function subirFotoHotel(id: string, formData: FormData) {
   const fallos: string[] = [];
   for (const file of aSubir) {
     const nombre = file.name || "la foto";
-    if (!file.type.startsWith("image/")) {
-      fallos.push(`${nombre}: no es una imagen`);
+    const leido = await leerArchivo(file, FOTO, MAX_BYTES);
+    if (!leido.ok) {
+      fallos.push(`${nombre}: ${leido.error}`);
       continue;
     }
-    if (file.size > MAX_BYTES) {
-      fallos.push(`${nombre}: pesa más de 5 MB`);
-      continue;
-    }
-    const ext = (file.name.split(".").pop() || "jpg").toLowerCase();
+    const { buffer: buf, ext, mime } = leido.archivo;
     const destino = rutaFotoHotel(h.slug as string, nuevas.length, ext);
-    const buf = Buffer.from(await file.arrayBuffer());
     const { error: upErr } = await supabase.storage
       .from(BUCKET)
-      .upload(sinBucket(destino), buf, { contentType: file.type, upsert: true });
+      .upload(sinBucket(destino), buf, { contentType: mime, upsert: true });
     if (upErr) {
       fallos.push(`${nombre}: ${mensajeError(upErr)}`);
       continue;
@@ -172,6 +174,7 @@ export async function subirFotoHotel(id: string, formData: FormData) {
 }
 
 export async function eliminarFotoHotel(id: string, storagePath: string) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const { data: h } = await supabase.from("hotels").select("photos").eq("id", id).maybeSingle();
   if (!h) return { error: "Hotel no encontrado." };
@@ -189,6 +192,7 @@ export async function eliminarFotoHotel(id: string, storagePath: string) {
 
 /** Mueve una foto una posición. El orden es el que sale en el documento. */
 export async function moverFotoHotel(id: string, storagePath: string, delta: -1 | 1) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
   const { data: h } = await supabase.from("hotels").select("photos").eq("id", id).maybeSingle();
   if (!h) return { error: "Hotel no encontrado." };
@@ -210,9 +214,11 @@ export async function moverFotoHotel(id: string, storagePath: string, delta: -1 
 
 /** URL firmada para mostrar una foto. Corta: la página se vuelve a pedir al servidor. */
 export async function urlFotoHotel(storagePath: string) {
+  await exigirEquipo();
   const supabase = await createCommercialClient();
-  const [bucket, ...rest] = storagePath.split("/");
-  const { data, error } = await supabase.storage.from(bucket).createSignedUrl(rest.join("/"), 60 * 30);
+  const doc = documentoFirmable(storagePath);
+  if (!doc) return { error: "Esa foto no se puede abrir." };
+  const { data, error } = await supabase.storage.from(doc.bucket).createSignedUrl(doc.archivo, 60 * 30);
   if (error || !data?.signedUrl) return { error: mensajeError(error) };
   return { url: data.signedUrl };
 }

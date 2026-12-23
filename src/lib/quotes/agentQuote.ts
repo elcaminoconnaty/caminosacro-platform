@@ -1,11 +1,13 @@
 import "server-only";
 
+import { clienteDeCotizacion } from "@/lib/quotes/clienteDirectorio";
+import { validezPorDefecto } from "@/lib/fechas";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { renderAndStoreQuotePdf } from "@/lib/quotes/pdf";
 import { mensajeError } from "@/lib/errors";
 import { DEFAULT_STATUS } from "@/lib/quoteStatus";
 import { firmarPdf } from "@/lib/quotes/pdfUrl";
-import { sumarDias, tarifarRuta, type TipoAlojamiento } from "@/lib/quotes/tarifar";
+import { tarifarRuta, type TipoAlojamiento } from "@/lib/quotes/tarifar";
 
 /** Tope del CRM. El cotizador público topa en 12; por Telegram cotiza Nico, no un visitante. */
 export const MAX_PERSONAS_AGENTE = 30;
@@ -105,21 +107,11 @@ export async function crearCotizacionAgente(datos: SolicitudAgente): Promise<Res
   // 3. Cliente: dedup por teléfono, igual que el wizard interno. Sin consentimientos:
   //    ver la nota de arriba.
   const email = datos.email?.trim() || null;
-  let clientId: string | null = null;
-  const { data: existente } = await supabase.from("clients").select("id").eq("phone", datos.phone).maybeSingle();
-  if (existente) {
-    clientId = existente.id;
-    const cambios: Record<string, string> = { full_name: datos.full_name };
-    if (email) cambios.email = email; // no borra el correo que ya hubiera
-    await supabase.from("clients").update(cambios).eq("id", existente.id);
-  } else {
-    const { data: creado } = await supabase
-      .from("clients")
-      .insert({ full_name: datos.full_name, phone: datos.phone, email })
-      .select("id")
-      .single();
-    clientId = creado?.id ?? null;
-  }
+  const clientId = await clienteDeCotizacion(
+    supabase,
+    { nombre: datos.full_name, telefono: datos.phone, correo: email },
+    { confiable: true },
+  );
 
   const { data: code, error: codeErr } = await supabase.rpc("next_quote_code");
   if (codeErr) return { ok: false, status: 500, error: mensajeError(codeErr, "sin_codigo") };
@@ -138,7 +130,7 @@ export async function crearCotizacionAgente(datos: SolicitudAgente): Promise<Res
       route_name: route.name,
       start_date: datos.start_date,
       end_date: t.endDate,
-      valid_until: sumarDias(new Date().toISOString().slice(0, 10), 30),
+      valid_until: validezPorDefecto(),
       people: datos.people,
       modality: t.modalityLabel,
       base_eur: t.baseEur,

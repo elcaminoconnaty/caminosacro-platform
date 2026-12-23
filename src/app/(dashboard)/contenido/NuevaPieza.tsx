@@ -80,7 +80,7 @@ export default function NuevaPieza() {
       <span className="text-[11px] text-muted max-w-md text-right leading-snug">
         {ARRANQUES[arranque].ayuda}
       </span>
-      {aviso && <span className="text-[11px] text-dorado-oscuro">{aviso}</span>}
+      {aviso && <span className="text-[11px] text-dorado-texto">{aviso}</span>}
     </div>
   );
 }

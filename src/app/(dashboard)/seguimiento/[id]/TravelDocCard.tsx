@@ -376,7 +376,7 @@ export default function TravelDocCard({
             ))}
             {filas.length === 0 && (
               <tr><td colSpan={9} className="px-3 py-8 text-center text-muted">
-                Sin noches. Prellená desde el itinerario de la ruta y luego asigná el hotel de cada una.
+                Sin noches. Prellena desde el itinerario de la ruta y luego asigna el hotel de cada una.
               </td></tr>
             )}
           </tbody>
@@ -819,7 +819,7 @@ function CorreoDocumentacion({
           texto:
             mal.length === 0
               ? `✓ Enviado a ${ok.join(", ")}${modoPrueba ? " (prueba)" : ""}`
-              : `⚠ Enviado a ${ok.join(", ")}. NO salió a: ${mal.join(", ")} — reintentá solo esas.`,
+              : `⚠ Enviado a ${ok.join(", ")}. NO salió a: ${mal.join(", ")} — reintenta solo esas.`,
         });
       } else {
         setResultado({ ok: false, texto: r.error ?? "No se pudo enviar el correo." });
@@ -876,7 +876,7 @@ function CorreoDocumentacion({
             ))}
             {destinatarios.length === 0 && (
               <span className="text-xs text-amber-700">
-                Sin destinatarios: agregá al menos una dirección.
+                Sin destinatarios: agrega al menos una dirección.
               </span>
             )}
           </div>

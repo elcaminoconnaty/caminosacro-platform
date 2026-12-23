@@ -1,5 +1,6 @@
 import "server-only";
 
+import { sumarDias } from "@/lib/fechas";
 import { detectSeason, DEFAULT_SEASON_SUPPLEMENTS, type SeasonResult, type SeasonSupplements } from "@/lib/seasons";
 import { quoteYear, ratesForYear } from "@/lib/pricing/year";
 import type { ComercialClient } from "@/lib/quotes/pdf";
@@ -94,12 +95,6 @@ export type ErrorTarifa = {
 };
 
 export type ResultadoTarifa = { ok: true; tarifa: Tarifacion } | { ok: false } & ErrorTarifa;
-
-export function sumarDias(iso: string, dias: number): string {
-  const d = new Date(iso + "T00:00:00");
-  d.setDate(d.getDate() + dias);
-  return d.toISOString().slice(0, 10);
-}
 
 /** Etiqueta que refleja el reparto REAL de habitaciones, no la modalidad pedida. */
 export function etiquetaModalidad(tipo: TipoAlojamiento, dobles: number, individuales: number, camaExtra = 0): string {

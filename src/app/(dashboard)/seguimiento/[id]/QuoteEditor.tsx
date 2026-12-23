@@ -1,8 +1,10 @@
 "use client";
 
-import { useMemo, useRef, useState, useTransition, useEffect } from "react";
+import { sumarDias } from "@/lib/fechas";
+import { useMemo, useState, useTransition } from "react";
 import { updateQuote } from "./actions";
 import { detectSeason, notaSuplementoManual, type SeasonSupplements } from "@/lib/seasons";
+import { leerNumeroDeCampo } from "@/lib/numeros";
 import SuplementoIncluidoCheck from "@/components/SuplementoIncluidoCheck";
 import { QUOTE_STATUSES, STATUS_LABELS, DEFAULT_STATUS, statusLabel } from "@/lib/quoteStatus";
 import { MODALITY_LABELS, MODALITY_SLUGS, quoteYear, ratesForYear, type ModalitySlug } from "@/lib/pricing/year";
@@ -145,32 +147,51 @@ function modalityToSlug(label: string | null): ModalitySlug | null {
   return null; // etiqueta mixta ("Pensión · 2 dobles + 1 individual"): reparto automático
 }
 
-const numOrNull = (s: string | number | null | undefined): number | null => {
-  const t = String(s ?? "").trim().replace(",", ".");
-  if (t === "") return null;
-  const n = Number(t);
-  return Number.isFinite(n) ? n : null;
-};
+const numOrNull = leerNumeroDeCampo;
 const positivo = (v: unknown): number => {
   const n = Number(v);
   return Number.isFinite(n) && n > 0 ? n : 0;
 };
 const dosDecimales = (n: number) => (Math.round(n * 100) / 100).toFixed(2);
 
-export default function QuoteEditor({
-  quote,
-  routes,
-  pricing,
-  seasonConfig,
-  company = null,
-}: {
+type Props = {
   quote: Quote;
   routes: RouteLite[];
   pricing: PricingRow[];
   seasonConfig: SeasonSupplements;
   company?: CompanyLite | null;
-}) {
+  /** Cómo estaban los datos al dibujar la página (ver @/lib/quotes/huella). */
+  huella: string;
+};
+
+/**
+ * Mantiene el editor al día con la base.
+ *
+ * El formulario copia la cotización a su propio estado al montarse, así que cambiar el
+ * itinerario en la tarjeta de abajo movía la fecha de fin en la base pero no aquí, y el
+ * siguiente guardado la devolvía a la vieja. Ahora, si los datos cambian y nadie está
+ * editando, se vuelve a montar; si alguien está editando, conserva lo escrito y su huella
+ * vieja hace que el servidor avise en vez de pisar.
+ */
+export default function QuoteEditor(props: Props) {
   const [editing, setEditing] = useState(false);
+  const [vigente, setVigente] = useState(props.huella);
+  if (!editing && vigente !== props.huella) setVigente(props.huella);
+  return <Editor key={vigente} {...props} huella={vigente} editing={editing} setEditing={setEditing} />;
+}
+
+function Editor({
+  quote,
+  routes,
+  pricing,
+  seasonConfig,
+  company = null,
+  huella,
+  editing,
+  setEditing,
+}: Props & { editing: boolean; setEditing: (v: boolean) => void }) {
+  // El estado con el que se abrió: si un pago lo mueve entretanto, guardar no lo devuelve.
+  const [estadoAlAbrir] = useState(quote.status ?? DEFAULT_STATUS);
   // El bloque de empresa arranca abierto solo si ya hay una: la mayoría de cotizaciones
   // son de personas y no tienen por qué ver este formulario.
   const [conEmpresa, setConEmpresa] = useState(!!company);
@@ -279,8 +300,7 @@ export default function QuoteEditor({
     setRouteId(r?.id ?? null);
     const dias = Number(r?.days) || 0;
     if (dias > 0 && startDate) {
-      const fin = new Date(new Date(startDate + "T00:00:00").getTime() + (dias - 1) * 86400000);
-      setEndDate(fin.toISOString().slice(0, 10));
+      setEndDate(sumarDias(startDate, dias - 1));
     }
   }
 
@@ -294,8 +314,7 @@ export default function QuoteEditor({
     if (nuevo && startDate && endDate) {
       const delta = Math.round((Date.parse(nuevo + "T00:00:00Z") - Date.parse(startDate + "T00:00:00Z")) / 86400000);
       if (Number.isFinite(delta) && delta !== 0) {
-        const fin = new Date(Date.parse(endDate + "T00:00:00Z") + delta * 86400000);
-        setEndDate(fin.toISOString().slice(0, 10));
+        setEndDate(sumarDias(endDate, delta));
       }
     }
     setStartDate(nuevo);
@@ -441,12 +460,12 @@ export default function QuoteEditor({
   // Lo que determina la tarifa del catálogo. Mientras no cambie, no hay nada que
   // recalcular: el precio guardado manda.
   const firmaTarifa = `${routeName}|${modality}|${people}|${tarifaYear}`;
-  const firmaAplicada = useRef(firmaTarifa);
+  const [firmaAplicada, setFirmaAplicada] = useState(firmaTarifa);
 
   // Auto-fill cuando cambian ruta/modalidad/personas/año y autoLink está activo.
   //
   // La comparación contra `firmaAplicada` es el arreglo de un hallazgo con dinero real
-  // detrás (§2.4): antes este efecto también corría AL MONTAR, así que abrir un expediente
+  // detrás (§2.4): antes esto también corría AL MONTAR, así que abrir un expediente
   // —sin tocar nada— devolvía la base al precio de catálogo y pisaba la cifra tecleada a
   // mano. Pasó en dos cotizaciones ya enviadas al cliente: CS-2026-077 (585 € tecleados
   // contra 625 de catálogo) y CS-2026-060 (800 contra 790). Tecleado a mano no es un
@@ -455,24 +474,20 @@ export default function QuoteEditor({
   // Se guarda la firma en vez de "saltar el primer render" porque eso último se rompe con
   // el doble montaje de StrictMode en desarrollo, y porque así el ida y vuelta funciona:
   // cambiar 2 → 3 → 2 personas vuelve a tarifar en los dos saltos.
-  useEffect(() => {
-    if (firmaTarifa === firmaAplicada.current) return;
-    firmaAplicada.current = firmaTarifa;
-    if (!autoLink) return;
-    if (!catalogoCubre) return; // sin catálogo, lo tecleado se queda (o se teclea)
-    const { cs, pilgrim } = ratesFromCatalog();
-    setRates(cs);
-    setPilgrimRates(pilgrim);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [firmaTarifa, autoLink, catalogoCubre]);
+  if (firmaTarifa !== firmaAplicada) {
+    setFirmaAplicada(firmaTarifa);
+    // Sin catálogo, lo tecleado se queda (o se teclea).
+    if (autoLink && catalogoCubre) {
+      const { cs, pilgrim } = ratesFromCatalog();
+      setRates(cs);
+      setPilgrimRates(pilgrim);
+    }
+  }
 
   // Reparto a medida: las personas salen de las habitaciones. Igual que en el asistente,
   // si las personas quedaran sueltas el suplemento de temporada (por persona) contaría un
   // grupo distinto al de la base.
-  useEffect(() => {
-    if (!aMedida) return;
-    if (roomTotals.personas > 0) setPeople(roomTotals.personas);
-  }, [aMedida, roomTotals.personas]);
+  if (aMedida && roomTotals.personas > 0 && people !== roomTotals.personas) setPeople(roomTotals.personas);
 
   // Editar un precio a mano corta el auto-fill: si no, el efecto lo pisaría enseguida.
   function setRate(slug: string, value: string) {
@@ -538,12 +553,14 @@ export default function QuoteEditor({
     if (!chosenComplete) {
       setError(
         faltaPrecio.length > 0
-          ? `Ponele tu precio por persona en: ${faltaPrecio.join(", ")}. Sin eso la cotización queda en cero.`
-          : "Agregá al menos una habitación al reparto.",
+          ? `Pon tu precio por persona en: ${faltaPrecio.join(", ")}. Sin eso la cotización queda en cero.`
+          : "Agrega al menos una habitación al reparto.",
       );
       return;
     }
     // La base y el costo Pilgrim son SIEMPRE personas × precio por persona.
+    formData.set("huella", huella);
+    formData.set("status_previo", estadoAlAbrir);
     formData.set("total_eur", baseEur.toFixed(2));
     formData.set("cost_base_eur", costBaseEur.toFixed(2));
     formData.set("people", String(people));
@@ -673,7 +690,7 @@ export default function QuoteEditor({
             cotizado, igual que la nota "precio por persona" de las cotizaciones de Pilgrim. */}
         {quote.manual_price_note && (
           <div className="mt-4 rounded-md border border-dorado-oscuro/40 bg-dorado-oscuro/10 px-3 py-2 text-xs">
-            <div className="font-medium text-dorado-oscuro mb-0.5">Precio puesto a mano · por persona</div>
+            <div className="font-medium text-dorado-texto mb-0.5">Precio puesto a mano · por persona</div>
             <div className="text-fg">{quote.manual_price_note}</div>
           </div>
         )}
@@ -772,7 +789,7 @@ export default function QuoteEditor({
             onChange={(e) => setFamily(e.target.value)}
             className="mt-1 w-full px-3 py-2 rounded-md border border-border bg-white"
           >
-            <option value="">— Elegí un Camino —</option>
+            <option value="">— Elige un Camino —</option>
             {families.map((f) => <option key={f} value={f}>{f}</option>)}
             <option value={RUTA_LIBRE}>Ruta fuera del catálogo (texto libre)</option>
           </select>
@@ -786,7 +803,7 @@ export default function QuoteEditor({
               onChange={(e) => { setRouteName(e.target.value); setRouteId(null); }}
               className="mt-1 w-full px-3 py-2 rounded-md border border-border bg-white"
             />
-            <span className="text-[11px] text-dorado-oscuro mt-0.5 inline-block">
+            <span className="text-[11px] text-dorado-texto mt-0.5 inline-block">
               Escrita a mano: el PDF sale sin etapas ni tarjetas de precio, y no hay tarifas del catálogo.
             </span>
           </label>
@@ -799,7 +816,7 @@ export default function QuoteEditor({
               disabled={!family}
               className="mt-1 w-full px-3 py-2 rounded-md border border-border bg-white disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              <option value="">{family ? "— Elegí desde dónde —" : "Primero elegí un Camino"}</option>
+              <option value="">{family ? "— Elige desde dónde —" : "Primero elige un Camino"}</option>
               {rutasDelCamino.map((r) => {
                 // La ruta de ahora sale marcada cuando es de otro Camino: así se ve que el
                 // desplegable todavía muestra la que hay y que no cambió nada por filtrar.
@@ -823,7 +840,7 @@ export default function QuoteEditor({
 
         <label className="block">
           <span className="text-xs text-muted">Estado</span>
-          <select name="status" defaultValue={quote.status ?? DEFAULT_STATUS} className="mt-1 w-full px-3 py-2 rounded-md border border-border bg-white">
+          <select name="status" defaultValue={estadoAlAbrir} className="mt-1 w-full px-3 py-2 rounded-md border border-border bg-white">
             {QUOTE_STATUSES.map((o) => <option key={o} value={o}>{STATUS_LABELS[o]}</option>)}
           </select>
         </label>
@@ -886,7 +903,7 @@ export default function QuoteEditor({
               ? `Reparto: ${dobles > 0 ? `${dobles} hab. ${dobles === 1 ? "doble" : "dobles"}` : ""}${dobles > 0 && individuales > 0 ? " + " : ""}${individuales > 0 ? `${individuales} individual${individuales === 1 ? "" : "es"}` : ""}${camaExtra > 0 ? " + 3ª persona en cama extra" : ""} para ${people} ${people === 1 ? "persona" : "personas"}. Se guarda como «${etiquetaReparto(tipoElegido, dobles, individuales, camaExtra)}».`
               : aMedida
                 ? `Reparto tecleado abajo: ${roomTotals.habitaciones} hab. para ${roomTotals.personas} ${roomTotals.personas === 1 ? "persona" : "personas"}.`
-                : "Alojamiento de texto libre: un precio por persona para todo el grupo. Si cada habitación tiene su precio, elegí \"Habitaciones a medida\"."}
+                : "Alojamiento de texto libre: un precio por persona para todo el grupo. Si cada habitación tiene su precio, elige \"Habitaciones a medida\"."}
           </span>
           {esTipo && !todosIndividuales && (
             <div className="mt-2">
@@ -929,16 +946,16 @@ export default function QuoteEditor({
                 ) : libre ? (
                   <div className="text-muted italic">Alojamiento libre — sin precio en catálogo</div>
                 ) : !routeName || !modality ? (
-                  <div className="text-muted">Elegí ruta y alojamiento para ver el catálogo</div>
+                  <div className="text-muted">Elige ruta y alojamiento para ver el catálogo</div>
                 ) : !yearHasRates ? (
                   <div className="text-amber-700 font-medium">
-                    ⚠ No hay tarifas {tarifaYear} cargadas para esta ruta — ingresá los precios por persona a mano.
+                    ⚠ No hay tarifas {tarifaYear} cargadas para esta ruta — ingresa los precios por persona a mano.
                   </div>
                 ) : (
                   <div className="text-amber-700">Sin precio {tarifaYear} en catálogo para este reparto de habitaciones</div>
                 )}
                 {season.type !== "regular" && (
-                  <div className="text-dorado-oscuro font-medium">
+                  <div className="text-dorado-texto font-medium">
                     ⚡ {season.label}: +{season.surcharge_per_person_cs}€/persona (costo Pilgrim +{season.surcharge_per_person_pilgrim}€/persona){suppDentro ? " — ya incluido en tu precio" : ""}
                   </div>
                 )}
@@ -965,8 +982,8 @@ export default function QuoteEditor({
             <div className="space-y-2">
               <div className="text-xs text-muted">
                 <strong className="text-fg">Todos los precios son por persona</strong>, sin suplemento. La base del
-                grupo se calcula sola: personas de cada habitación × precio. Dejá en blanco el
-                alojamiento que no querés ofrecer en el PDF.
+                grupo se calcula sola: personas de cada habitación × precio. Deja en blanco el
+                alojamiento que no quieres ofrecer en el PDF.
               </div>
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                 {rateSlots.map((slot) => {
@@ -1065,14 +1082,14 @@ export default function QuoteEditor({
               <div className="text-xs text-muted">Base grupo € (sin suplemento ni opcionales) · calculado</div>
               <div className="text-bosque font-medium text-base tabular-nums">{eurPP(baseEur)}</div>
               {season.type !== "regular" && !suppDentro && (
-                <div className="text-[10px] text-dorado-oscuro">+ {eurPP(seasonSuppCs)} suplemento → total cliente {eurPP(baseEur + seasonSuppCs)}</div>
+                <div className="text-[10px] text-dorado-texto">+ {eurPP(seasonSuppCs)} suplemento → total cliente {eurPP(baseEur + seasonSuppCs)}</div>
               )}
             </div>
             <div>
               <div className="text-xs text-muted">Costo Pilgrim grupo € · calculado</div>
               <div className="text-fg font-medium text-base tabular-nums">{eurPP(costBaseEur)}</div>
               {season.type !== "regular" && !suppDentro && costBaseEur > 0 && (
-                <div className="text-[10px] text-dorado-oscuro">+ {eurPP(seasonSuppPilgrim)} suplemento → {eurPP(costBaseEur + seasonSuppPilgrim)}</div>
+                <div className="text-[10px] text-dorado-texto">+ {eurPP(seasonSuppPilgrim)} suplemento → {eurPP(costBaseEur + seasonSuppPilgrim)}</div>
               )}
             </div>
             <div>
@@ -1101,7 +1118,7 @@ export default function QuoteEditor({
           {/* La nota interna que se guarda cuando el precio no salió del catálogo. */}
           {notaPrecio && (
             <div className="rounded-md border border-dorado-oscuro/40 bg-dorado-oscuro/10 px-3 py-2 text-xs">
-              <div className="font-medium text-dorado-oscuro mb-0.5">Nota interna que queda en la cotización (no sale en el PDF)</div>
+              <div className="font-medium text-dorado-texto mb-0.5">Nota interna que queda en la cotización (no sale en el PDF)</div>
               <div className="text-fg">{notaPrecio}</div>
             </div>
           )}

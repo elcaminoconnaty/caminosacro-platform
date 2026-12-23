@@ -1,4 +1,5 @@
 import "server-only";
+import { eur } from "@/lib/format";
 
 import type { ComercialClient } from "@/lib/quotes/pdf";
 import { renderTemplate } from "@/lib/emailTemplate";
@@ -86,11 +87,10 @@ function armarVariables(
   routeMeta: { days: number | null; nights: number | null; origin: string | null; destination: string | null } | null,
   cobrado = 0,
 ): Record<string, string | number | null | undefined> {
-  const fmtEur = (n: number) =>
-    new Intl.NumberFormat("es-ES", { maximumFractionDigits: 0 }).format(n) + " €";
+  const fmtEur = eur;
   const fechaLarga = (d: unknown) =>
     d
-      ? new Intl.DateTimeFormat("es-CO", { day: "numeric", month: "long", year: "numeric" }).format(new Date(String(d)))
+      ? new Intl.DateTimeFormat("es-CO", { day: "numeric", month: "long", year: "numeric" }).format(new Date(`${String(d).slice(0, 10)}T00:00:00`))
       : "";
 
   const fullName = String(quote.client_name || "").trim();

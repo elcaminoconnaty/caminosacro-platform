@@ -10,10 +10,11 @@
 // su contrato individual). Las fotos ya vienen comprimidas, por eso el zip solo guarda
 // (nivel 0): comprimir de nuevo un JPG no ahorra nada.
 
+import { sinAcceso } from "@/lib/seguridad/equipo";
 import { NextResponse } from "next/server";
 import { zipSync } from "fflate";
 import { createCommercialClient } from "@/lib/supabase/server";
-import { sinBucket } from "@/lib/storage/paths";
+import { documentoFirmable } from "@/lib/seguridad/rutas";
 
 export const dynamic = "force-dynamic";
 
@@ -26,10 +27,12 @@ function limpio(texto: string) {
 }
 
 export async function GET(_req: Request, ctx: { params: Promise<{ quoteId: string }> }) {
+  const no = await sinAcceso();
+  if (no) return no;
   const { quoteId } = await ctx.params;
   const supabase = await createCommercialClient();
 
-  const [{ data: quote }, { data: travelers }, { data: contracts }] = await Promise.all([
+  const [{ data: quote, error: e1 }, { data: travelers, error: e2 }, { data: contracts, error: e3 }] = await Promise.all([
     supabase.from("quotes").select("code").eq("id", quoteId).maybeSingle(),
     supabase
       .from("quote_travelers")
@@ -38,6 +41,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ quoteId: strin
       .order("position"),
     supabase.from("contracts").select("traveler_id,passport_path").eq("quote_id", quoteId),
   ]);
+  if (e1 || e2 || e3) return NextResponse.json({ error: "No pude leer los viajeros. Inténtalo de nuevo." }, { status: 500 });
   if (!quote) return NextResponse.json({ error: "La cotización no existe." }, { status: 404 });
 
   const porViajero = new Map<string, string>();
@@ -50,8 +54,10 @@ export async function GET(_req: Request, ctx: { params: Promise<{ quoteId: strin
   for (const t of travelers ?? []) {
     const path = (t.passport_path as string | null) ?? porViajero.get(String(t.id)) ?? null;
     if (!path) continue;
-    const [bucket] = path.split("/");
-    const { data, error } = await supabase.storage.from(bucket).download(sinBucket(path));
+    const doc = documentoFirmable(path);
+    const { data, error } = doc?.bucket === "comercial-passports"
+      ? await supabase.storage.from(doc.bucket).download(doc.archivo)
+      : { data: null, error: true };
     if (error || !data) {
       faltantes.push(`${t.position}. ${t.full_name}`);
       continue;

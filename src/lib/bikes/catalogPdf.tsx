@@ -374,7 +374,7 @@ export function BikeCatalogPDF({ bikes, coverImage, photos }: BikeCatalogPDFProp
           <Text style={[s.calloutTitle, { color: C.verdeM }]}>Ruedas tubelizadas en toda la flota</Text>
           <Text style={[s.calloutText, { color: C.verdeM }]}>
             Todas las bicicletas llevan ruedas tubelizadas, así que los pinchazos son casi
-            imposibles. Aun así viajás con kit de parches, cámara de repuesto y bomba, por si acaso.
+            imposibles. Aun así viajas con kit de parches, cámara de repuesto y bomba, por si acaso.
           </Text>
         </View>
       </Page>
@@ -387,7 +387,7 @@ export function BikeCatalogPDF({ bikes, coverImage, photos }: BikeCatalogPDFProp
         <Text style={s.detailEyebrow}>ANTES DE RESERVAR</Text>
         <Text style={s.h1}>¿Qué talla necesito?</Text>
         <Text style={s.h1Sub}>
-          La talla se asigna por tu estatura. Buscá tu rango en la tabla y decinos cuánto medís: con
+          La talla se asigna por tu estatura. Busca tu rango en la tabla y dinos cuánto mides: con
           ese dato reservamos la bici correcta para tus fechas.
         </Text>
 
@@ -416,7 +416,7 @@ export function BikeCatalogPDF({ bikes, coverImage, photos }: BikeCatalogPDFProp
         <View style={[s.callout, { backgroundColor: C.gris, marginTop: 10 }]}>
           <Text style={[s.calloutTitle, { color: C.verde }]}>Si estás justo en el límite</Text>
           <Text style={[s.calloutText, { color: C.txt }]}>
-            Cuando tu estatura cae entre dos tallas, contanos también tu entrepierna y si preferís
+            Cuando tu estatura cae entre dos tallas, cuéntanos también tu entrepierna y si prefieres
             una postura más cómoda o más deportiva. Con eso el taller define cuál te va mejor.
           </Text>
         </View>
@@ -458,16 +458,16 @@ export function BikeCatalogPDF({ bikes, coverImage, photos }: BikeCatalogPDFProp
         <Text style={s.detailEyebrow}>CÓMO SEGUIMOS</Text>
         <Text style={s.h1}>Reservar tu bici</Text>
         <Text style={s.h1Sub}>
-          El alquiler se coordina junto con tu Camino: nosotros hablamos con el taller, vos solo
-          elegís la gama y nos mandás tu estatura.
+          El alquiler se coordina junto con tu Camino: nosotros hablamos con el taller, tú solo
+          eliges la gama y nos mandas tu estatura.
         </Text>
 
         <View style={s.pasoRow}>
           <View style={s.pasoBox}>
             <Text style={s.pasoNum}>1</Text>
-            <Text style={s.pasoTitle}>Elegí la gama</Text>
+            <Text style={s.pasoTitle}>Elige la gama</Text>
             <Text style={s.pasoText}>
-              Mirá las fichas y decinos cuál te late. Lo que se contrata es la gama; el modelo va
+              Mira las fichas y dinos cuál te late. Lo que se contrata es la gama; el modelo va
               como referencia.
             </Text>
           </View>
@@ -481,9 +481,9 @@ export function BikeCatalogPDF({ bikes, coverImage, photos }: BikeCatalogPDFProp
           </View>
           <View style={s.pasoBox}>
             <Text style={s.pasoNum}>3</Text>
-            <Text style={s.pasoTitle}>La recibís montada</Text>
+            <Text style={s.pasoTitle}>La recibes montada</Text>
             <Text style={s.pasoText}>
-              Llega a tu primer alojamiento unas 48 horas antes. Ajustás manillar y sillín, y a
+              Llega a tu primer alojamiento unas 48 horas antes. Ajustas manillar y sillín, y a
               rodar.
             </Text>
           </View>
@@ -491,7 +491,7 @@ export function BikeCatalogPDF({ bikes, coverImage, photos }: BikeCatalogPDFProp
 
         <View style={s.ctaBox} wrap={false}>
           <Text style={s.ctaEyebrow}>SIGUIENTE PASO</Text>
-          <Text style={s.ctaTitle}>¿Cuál te llevás?</Text>
+          <Text style={s.ctaTitle}>¿Cuál te llevas?</Text>
           <Text style={s.ctaText}>
             Escribile a Naty con la gama que te gustó y tus fechas. Ella confirma disponibilidad, te
             arma la cotización con el alquiler incluido y te acompaña hasta que estés pedaleando.
@@ -510,10 +510,10 @@ export function BikeCatalogPDF({ bikes, coverImage, photos }: BikeCatalogPDFProp
 
         <View style={s.ctaAltBox} wrap={false}>
           <Text style={s.ctaAltEyebrow}>OTRA FORMA DE VIVIRLO</Text>
-          <Text style={s.ctaAltTitle}>¿Preferís hacerlo caminando y en grupo?</Text>
+          <Text style={s.ctaAltTitle}>¿Prefieres hacerlo caminando y en grupo?</Text>
           <Text style={s.ctaAltText}>
             Naty organiza salidas grupales del Camino de Santiago con acompañamiento terapéutico
-            durante toda la ruta: caminás acompañado, a tu ritmo y con un propósito.
+            durante toda la ruta: caminas acompañado, a tu ritmo y con un propósito.
           </Text>
           <View style={s.ctaContacts}>
             <View style={s.ctaContact}>

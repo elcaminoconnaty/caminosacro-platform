@@ -1,5 +1,6 @@
 "use server";
 
+import { exigirEquipo } from "@/lib/seguridad/equipo";
 import { revalidatePath } from "next/cache";
 import { createPublicSchemaClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -27,6 +28,7 @@ const BUCKET = "contenido-piezas";
  * es justo lo que NO permitía subir así una carpeta de fotos de cámara.
  */
 export async function archivarSlide(piezaId: string, indice: number, jpegBase64: string) {
+  await exigirEquipo();
   try {
     const bytes = Buffer.from(jpegBase64, "base64");
     if (bytes.byteLength === 0) return { error: "El slide llegó vacío al archivarse." };
@@ -53,6 +55,7 @@ export async function registrarExport(
   rutas: string[],
   exportado?: { slides: Slide[]; formato: string },
 ) {
+  await exigirEquipo();
   const supabase = await createPublicSchemaClient();
 
   // `export_hash` es la huella de lo exportado: al publicar se compara con lo guardado

@@ -1,3 +1,5 @@
+import { sumarDias } from "@/lib/fechas";
+
 /**
  * El itinerario de UNA cotización.
  *
@@ -104,9 +106,7 @@ export function resumenItinerario(etapas: EtapaItinerario[] | null | undefined) 
 }
 
 export function sumarDiasIso(iso: string, dias: number): string {
-  const d = new Date(iso + "T00:00:00");
-  d.setDate(d.getDate() + dias);
-  return d.toISOString().slice(0, 10);
+  return sumarDias(iso, dias);
 }
 
 /** La fecha de fin que corresponde a estas etapas. null si no hay salida o no hay etapas. */

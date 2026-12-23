@@ -21,8 +21,9 @@
  * (componentes de cliente) y las actions que guardan.
  */
 
+import { leerNumeroDeCampo } from "@/lib/numeros";
 import { MODALITY_LABELS, type ModalitySlug } from "@/lib/pricing/year";
-import { personasDeFila, roomRowLabel, type RoomRow } from "@/lib/quotes/rooms";
+import { leerFilasHabitacion, personasDeFila, roomRowLabel, type RoomRow } from "@/lib/quotes/rooms";
 
 export type TipoAlojamiento = "pension" | "hotel";
 
@@ -127,6 +128,25 @@ export function textoReparto(dobles: number, individuales: number, camaExtra = 0
   return partes.join(" + ") || "—";
 }
 
+/**
+ * La acomodación guardada en `rooms_json`, en palabras: "1 habitación doble + 3ª persona en
+ * cama extra" o "2 pensión doble (4 personas) + 1 pensión triple (3 personas)". Cadena vacía
+ * si la cotización no trae reparto.
+ *
+ * Contrato y pedido a Pilgrim leían `dobles` e `individuales` cada uno por su cuenta y ninguno
+ * miraba la cama extra: a un grupo de 3 el contrato le prometía —y a Pilgrim se le pedía— una
+ * sola doble.
+ */
+export function textoRoomsJson(roomsJson: unknown): string {
+  const filas = leerFilasHabitacion(roomsJson);
+  if (filas.length > 0) {
+    return filas.map((f) => `${f.habitaciones} ${roomRowLabel(f).toLowerCase()} (${personasDeFila(f)} ${personasDeFila(f) === 1 ? "persona" : "personas"})`).join(" + ");
+  }
+  const r = (roomsJson ?? {}) as { dobles?: unknown; individuales?: unknown; cama_extra?: unknown };
+  const [d, i, c] = [r.dobles, r.individuales, r.cama_extra].map((v) => Math.max(0, Number(v) || 0));
+  return d + i > 0 ? textoReparto(d, i, c) : "";
+}
+
 /** Slugs que un reparto automático necesita tarifados, en orden doble → individual. */
 export function slotsDelReparto(tipo: TipoAlojamiento, dobles: number, individuales: number): ModalitySlug[] {
   const out: ModalitySlug[] = [];
@@ -149,8 +169,8 @@ export function renglonesDelReparto(
   camaExtra = 0,
 ): RenglonPersona[] {
   const num = (v: unknown) => {
-    const n = Number(String(v ?? "").trim().replace(",", "."));
-    return Number.isFinite(n) && n > 0 ? n : 0;
+    const n = leerNumeroDeCampo(v) ?? 0;
+    return n > 0 ? n : 0;
   };
   const out: RenglonPersona[] = [];
   if (dobles > 0) {

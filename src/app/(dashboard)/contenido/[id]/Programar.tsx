@@ -173,7 +173,7 @@ export default function Programar(p: ProgramarProps) {
       {p.publicacionError && !aviso && (
         <span className="text-[11px] text-red-700 max-w-xs text-right leading-snug">{p.publicacionError}</span>
       )}
-      {aviso && !abierto && <span className="text-[11px] text-dorado-oscuro max-w-xs text-right leading-snug">{aviso}</span>}
+      {aviso && !abierto && <span className="text-[11px] text-dorado-texto max-w-xs text-right leading-snug">{aviso}</span>}
 
       {abierto && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-tinta/40 p-4" onClick={() => !pendiente && setAbierto(false)}>
@@ -209,7 +209,7 @@ export default function Programar(p: ProgramarProps) {
             )}
 
             {diaElegidoOcupado && (
-              <p className="text-[11px] text-dorado-oscuro leading-snug">
+              <p className="text-[11px] text-dorado-texto leading-snug">
                 Ese día ya tiene una publicación. Se puede, pero saldrán dos.
               </p>
             )}

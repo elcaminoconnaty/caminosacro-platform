@@ -9,6 +9,7 @@
 // ellos van los sugeridos. `descargar=1` la baja como archivo en vez de abrirla, y deja
 // la marca `quotes.welcome_letter_at` (0056) que pone el chulito del paso en el seguimiento.
 
+import { sinAcceso } from "@/lib/seguridad/equipo";
 import { NextResponse } from "next/server";
 import { createCommercialClient } from "@/lib/supabase/server";
 import { renderCartaBienvenida } from "@/lib/bienvenida/render";
@@ -16,6 +17,8 @@ import { renderCartaBienvenida } from "@/lib/bienvenida/render";
 export const dynamic = "force-dynamic";
 
 export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }) {
+  const no = await sinAcceso();
+  if (no) return no;
   const { id } = await ctx.params;
   const url = new URL(req.url);
   const supabase = await createCommercialClient();

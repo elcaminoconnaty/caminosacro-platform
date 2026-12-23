@@ -1,5 +1,7 @@
 "use server";
 
+import { superaLimite } from "@/lib/seguridad/limite";
+import { ipDe } from "@/lib/seguridad/ip";
 import { headers } from "next/headers";
 import { z } from "zod";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -14,6 +16,11 @@ import { marcarCotizacionEnviada } from "@/lib/quotes/marcarEnviada";
 import { DEFAULT_STATUS } from "@/lib/quoteStatus";
 import { mensajeError } from "@/lib/errors";
 import { MODALIDAD_LABEL } from "./constants";
+import { sumarDias, validezPorDefecto } from "@/lib/fechas";
+import { fechaSalida } from "@/lib/quotes/fechaSalida";
+import { clienteDeCotizacion } from "@/lib/quotes/clienteDirectorio";
+import { VENTANA_ENVIO_REPETIDO_MS } from "@/lib/enviosRepetidos";
+import { firmarPdf } from "@/lib/quotes/pdfUrl";
 import { fallbackPriceNote, quoteYear, ratesForYear, ratesForYearWithFallback } from "@/lib/pricing/year";
 import { admiteCamaExtra, etiquetaReparto, precioCamaExtra } from "@/lib/quotes/precioPorPersona";
 
@@ -22,7 +29,7 @@ const PDF_URL_TTL = 60 * 60 * 24 * 7; // 7 días: el cliente entra al PDF desde 
 const solicitudSchema = z.object({
   route_id: z.string().uuid(),
   modality: z.enum(["pension_doble", "pension_single", "hotel_doble", "hotel_single"]),
-  start_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  start_date: fechaSalida,
   people: z.number().int().min(1).max(12),
   // Grupo impar en habitación doble: la persona que sobra en cama extra (−10 % sobre la
   // doble) en vez de individual. Por defecto, individual.
@@ -44,23 +51,6 @@ export type ResultadoCotizacion =
 // Límite por IP, en memoria del proceso. No es a prueba de balas (Railway puede
 // reiniciar o escalar), pero corta el abuso obvio sin meter dependencias nuevas.
 const RATE_LIMIT = { max: 5, windowMs: 60 * 60 * 1000 };
-const hits = new Map<string, number[]>();
-
-function superaLimite(ip: string): boolean {
-  const ahora = Date.now();
-  const previos = (hits.get(ip) ?? []).filter((t) => ahora - t < RATE_LIMIT.windowMs);
-  previos.push(ahora);
-  hits.set(ip, previos);
-  if (hits.size > 5000) hits.clear(); // techo de memoria
-  return previos.length > RATE_LIMIT.max;
-}
-
-function sumarDias(iso: string, dias: number): string {
-  const d = new Date(iso + "T00:00:00");
-  d.setDate(d.getDate() + dias);
-  return d.toISOString().slice(0, 10);
-}
-
 export async function crearCotizacionPublica(entrada: SolicitudPublica): Promise<ResultadoCotizacion> {
   const parsed = solicitudSchema.safeParse(entrada);
   if (!parsed.success) {
@@ -70,8 +60,8 @@ export async function crearCotizacionPublica(entrada: SolicitudPublica): Promise
   if (datos.website) return { ok: false, error: "No pudimos procesar la solicitud." };
 
   const cabeceras = await headers();
-  const ip = (cabeceras.get("x-forwarded-for") ?? "desconocida").split(",")[0].trim();
-  if (superaLimite(ip)) {
+  const ip = ipDe(cabeceras) ?? "desconocida";
+  if (superaLimite(`cotizar:${ip}`, RATE_LIMIT)) {
     return {
       ok: false,
       error: "Ya generaste varias cotizaciones seguidas. Espera un momento o escríbenos por WhatsApp y te ayudamos.",
@@ -157,27 +147,38 @@ export async function crearCotizacionPublica(entrada: SolicitudPublica): Promise
   const suplementoCostEur = season.surcharge_per_person_pilgrim * datos.people;
   const costEur = costBaseEur + suplementoCostEur;
 
-  // 2. Cliente (dedup por teléfono, igual que el wizard interno)
-  let clientId: string | null = null;
-  const { data: existente } = await supabase
-    .from("clients")
-    .select("id")
-    .eq("phone", datos.phone)
+  // El mismo envío dos veces no es dos cotizaciones (misma regla que el cotizador de WordPress):
+  // un doble toque no gasta otro código ni le manda otro correo a la misma persona.
+  const { data: repetida } = await supabase
+    .from("quotes")
+    .select("id,code,total_eur,email_sent_at")
+    .eq("source", "web")
+    .eq("client_email", datos.email)
+    .eq("route_id", route.id)
+    .eq("start_date", datos.start_date)
+    .eq("people", datos.people)
+    .eq("modality", modalidadEtiqueta)
+    .gt("total_eur", 0)
+    .gte("created_at", new Date(Date.now() - VENTANA_ENVIO_REPETIDO_MS).toISOString())
+    .order("created_at", { ascending: false })
+    .limit(1)
     .maybeSingle();
-  if (existente) {
-    clientId = existente.id;
-    await supabase
-      .from("clients")
-      .update({ full_name: datos.full_name, email: datos.email, country: datos.country || null })
-      .eq("id", existente.id);
-  } else {
-    const { data: creado } = await supabase
-      .from("clients")
-      .insert({ full_name: datos.full_name, phone: datos.phone, email: datos.email, country: datos.country || null })
-      .select("id")
-      .single();
-    clientId = creado?.id ?? null;
+  if (repetida) {
+    return {
+      ok: true,
+      code: repetida.code,
+      totalEur: Number(repetida.total_eur) || totalEur,
+      pdfUrl: await firmarPdf(supabase, repetida.id),
+      emailEnviado: !!repetida.email_sent_at,
+    };
   }
+
+  // 2. Cliente (dedup por teléfono, igual que el wizard interno)
+  const clientId = await clienteDeCotizacion(
+    supabase,
+    { nombre: datos.full_name, telefono: datos.phone, correo: datos.email, pais: datos.country },
+    { confiable: false },
+  );
 
   // 3. Cotización
   const { data: code, error: codeErr } = await supabase.rpc("next_quote_code");
@@ -195,7 +196,7 @@ export async function crearCotizacionPublica(entrada: SolicitudPublica): Promise
       route_name: route.name,
       start_date: datos.start_date,
       end_date: endDate,
-      valid_until: sumarDias(new Date().toISOString().slice(0, 10), 30),
+      valid_until: validezPorDefecto(),
       people: datos.people,
       modality: modalidadEtiqueta,
       rooms_json: roomsJson,

@@ -97,7 +97,7 @@ export default function PiezasGrid({ filas }: { filas: FilaPieza[] }) {
         </span>
       </div>
 
-      {aviso && <p className="text-xs text-dorado-oscuro">{aviso}</p>}
+      {aviso && <p className="text-xs text-dorado-texto">{aviso}</p>}
 
       {visibles.length === 0 && (
         <p className="bg-bg-card border border-dashed border-border rounded-xl px-6 py-8 text-center text-xs text-muted">
