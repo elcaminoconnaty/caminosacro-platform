@@ -1,6 +1,7 @@
 import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { clienteDeCotizacion } from "@/lib/quotes/clienteDirectorio";
 import { DEFAULT_STATUS } from "@/lib/quoteStatus";
 import { etiquetaModalidad, type TipoAlojamiento } from "@/lib/quotes/tarifar";
 import { repartoHabitaciones } from "@/lib/leads/solicitudPrecio";
@@ -70,26 +71,11 @@ export async function crearCotizacionSinPrecio(
     marketing_optin_at: ahora,
     terms_accepted_at: ahora,
   };
-  let clientId: string | null = null;
-  const { data: existente } = await supabase
-    .from("clients")
-    .select("id")
-    .eq("phone", lead.phone)
-    .maybeSingle();
-  if (existente) {
-    clientId = existente.id;
-    await supabase
-      .from("clients")
-      .update({ full_name: lead.full_name, email: lead.email, ...consentimientos })
-      .eq("id", existente.id);
-  } else {
-    const { data: creado } = await supabase
-      .from("clients")
-      .insert({ full_name: lead.full_name, phone: lead.phone, email: lead.email, ...consentimientos })
-      .select("id")
-      .single();
-    clientId = creado?.id ?? null;
-  }
+  const clientId = await clienteDeCotizacion(
+    supabase,
+    { nombre: lead.full_name, telefono: lead.phone, correo: lead.email, consentimientos },
+    { confiable: false },
+  );
 
   const { data: code, error: codeErr } = await supabase.rpc("next_quote_code");
   if (codeErr || !code) return { ok: false, error: "sin_codigo" };

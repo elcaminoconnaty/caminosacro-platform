@@ -3,6 +3,7 @@
 import { useMemo, useRef, useState, useTransition, useEffect } from "react";
 import { updateQuote } from "./actions";
 import { detectSeason, notaSuplementoManual, type SeasonSupplements } from "@/lib/seasons";
+import { leerNumeroDeCampo } from "@/lib/numeros";
 import SuplementoIncluidoCheck from "@/components/SuplementoIncluidoCheck";
 import { QUOTE_STATUSES, STATUS_LABELS, DEFAULT_STATUS, statusLabel } from "@/lib/quoteStatus";
 import { MODALITY_LABELS, MODALITY_SLUGS, quoteYear, ratesForYear, type ModalitySlug } from "@/lib/pricing/year";
@@ -145,32 +146,51 @@ function modalityToSlug(label: string | null): ModalitySlug | null {
   return null; // etiqueta mixta ("Pensión · 2 dobles + 1 individual"): reparto automático
 }
 
-const numOrNull = (s: string | number | null | undefined): number | null => {
-  const t = String(s ?? "").trim().replace(",", ".");
-  if (t === "") return null;
-  const n = Number(t);
-  return Number.isFinite(n) ? n : null;
-};
+const numOrNull = leerNumeroDeCampo;
 const positivo = (v: unknown): number => {
   const n = Number(v);
   return Number.isFinite(n) && n > 0 ? n : 0;
 };
 const dosDecimales = (n: number) => (Math.round(n * 100) / 100).toFixed(2);
 
-export default function QuoteEditor({
-  quote,
-  routes,
-  pricing,
-  seasonConfig,
-  company = null,
-}: {
+type Props = {
   quote: Quote;
   routes: RouteLite[];
   pricing: PricingRow[];
   seasonConfig: SeasonSupplements;
   company?: CompanyLite | null;
-}) {
+  /** Cómo estaban los datos al dibujar la página (ver @/lib/quotes/huella). */
+  huella: string;
+};
+
+/**
+ * Mantiene el editor al día con la base.
+ *
+ * El formulario copia la cotización a su propio estado al montarse, así que cambiar el
+ * itinerario en la tarjeta de abajo movía la fecha de fin en la base pero no aquí, y el
+ * siguiente guardado la devolvía a la vieja. Ahora, si los datos cambian y nadie está
+ * editando, se vuelve a montar; si alguien está editando, conserva lo escrito y su huella
+ * vieja hace que el servidor avise en vez de pisar.
+ */
+export default function QuoteEditor(props: Props) {
   const [editing, setEditing] = useState(false);
+  const [vigente, setVigente] = useState(props.huella);
+  if (!editing && vigente !== props.huella) setVigente(props.huella);
+  return <Editor key={vigente} {...props} huella={vigente} editing={editing} setEditing={setEditing} />;
+}
+
+function Editor({
+  quote,
+  routes,
+  pricing,
+  seasonConfig,
+  company = null,
+  huella,
+  editing,
+  setEditing,
+}: Props & { editing: boolean; setEditing: (v: boolean) => void }) {
+  // El estado con el que se abrió: si un pago lo mueve entretanto, guardar no lo devuelve.
+  const [estadoAlAbrir] = useState(quote.status ?? DEFAULT_STATUS);
   // El bloque de empresa arranca abierto solo si ya hay una: la mayoría de cotizaciones
   // son de personas y no tienen por qué ver este formulario.
   const [conEmpresa, setConEmpresa] = useState(!!company);
@@ -538,12 +558,14 @@ export default function QuoteEditor({
     if (!chosenComplete) {
       setError(
         faltaPrecio.length > 0
-          ? `Ponele tu precio por persona en: ${faltaPrecio.join(", ")}. Sin eso la cotización queda en cero.`
-          : "Agregá al menos una habitación al reparto.",
+          ? `Pon tu precio por persona en: ${faltaPrecio.join(", ")}. Sin eso la cotización queda en cero.`
+          : "Agrega al menos una habitación al reparto.",
       );
       return;
     }
     // La base y el costo Pilgrim son SIEMPRE personas × precio por persona.
+    formData.set("huella", huella);
+    formData.set("status_previo", estadoAlAbrir);
     formData.set("total_eur", baseEur.toFixed(2));
     formData.set("cost_base_eur", costBaseEur.toFixed(2));
     formData.set("people", String(people));
@@ -823,7 +845,7 @@ export default function QuoteEditor({
 
         <label className="block">
           <span className="text-xs text-muted">Estado</span>
-          <select name="status" defaultValue={quote.status ?? DEFAULT_STATUS} className="mt-1 w-full px-3 py-2 rounded-md border border-border bg-white">
+          <select name="status" defaultValue={estadoAlAbrir} className="mt-1 w-full px-3 py-2 rounded-md border border-border bg-white">
             {QUOTE_STATUSES.map((o) => <option key={o} value={o}>{STATUS_LABELS[o]}</option>)}
           </select>
         </label>

@@ -8,7 +8,10 @@
     "start": "next start",
     "lint": "eslint",
     "puente": "tsx scripts/worker_contenido.ts",
-    "puente:instalar": "bash scripts/instalar_puente.sh"
+    "puente:instalar": "bash scripts/instalar_puente.sh",
+    "test": "tsx --tsconfig scripts/tsconfig.json --test tests/*.test.ts",
+    "tipos": "tsc --noEmit",
+    "verificar": "npm run tipos && npm run lint && npm test && npm run build"
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "0.3.300",

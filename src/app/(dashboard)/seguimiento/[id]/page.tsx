@@ -42,6 +42,9 @@ import { getTravelDocTexts } from "@/lib/travelDocs/texts";
 import { getMensajes } from "@/lib/mensajes/settings";
 import { asegurarShareCode, urlCorta } from "@/lib/quotes/shareLink";
 import { entregasDe } from "@/lib/quotes/entregas";
+import { huellaCotizacion } from "@/lib/quotes/huella";
+import { cobradoEur } from "@/lib/quotes/estadoCobro";
+import { sumar } from "@/lib/numeros";
 
 function basename(p: string | null): string | null {
   if (!p) return null;
@@ -76,7 +79,7 @@ function buildTemplateVars(
     new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 }).format(n);
   const fechaLarga = (d: unknown) =>
     d
-      ? new Intl.DateTimeFormat("es-CO", { day: "numeric", month: "long", year: "numeric" }).format(new Date(String(d)))
+      ? new Intl.DateTimeFormat("es-CO", { day: "numeric", month: "long", year: "numeric" }).format(new Date(`${String(d).slice(0, 10)}T00:00:00`))
       : "";
 
   const fullName = String(quote.client_name || "").trim();
@@ -146,11 +149,11 @@ export default async function QuoteDetail({ params }: { params: Promise<{ id: st
   const { id } = await params;
   const supabase = await createCommercialClient();
   const [
-    { data: quote },
+    { data: quote, error: quoteError },
     { data: routes },
     { data: pricing },
-    { data: cps },
-    { data: pps },
+    { data: cps, error: cpsError },
+    { data: pps, error: ppsError },
     { data: emailTpl },
     { data: optsCatalog },
     { data: quoteLines },
@@ -246,6 +249,10 @@ export default async function QuoteDetail({ params }: { params: Promise<{ id: st
   ]);
   const seasonConfig = ((seasonSetting?.value as SeasonSupplements | null) ?? DEFAULT_SEASON_SUPPLEMENTS);
 
+  // Con una consulta de dinero caída, «no ha pagado» y «no pude leerlo» se ven iguales. Se
+  // enseña el error en vez de un saldo inventado (lo recoge error.tsx, con botón de reintentar).
+  const falloDinero = quoteError ?? cpsError ?? ppsError;
+  if (falloDinero && falloDinero.code !== "22P02") throw new Error("No se pudo leer el dinero de esta cotización.");
   if (!quote) notFound();
 
   // Todo lo que sigue depende solo de la cotización ya leída, así que se ARRANCA todo junto
@@ -376,11 +383,8 @@ export default async function QuoteDetail({ params }: { params: Promise<{ id: st
   const { data: asistenciaFiles } = await asistenciaP;
   const asistenciaLista = (asistenciaFiles || []).length > 0;
 
-  const cobrado = (cps || []).reduce((s, p) => {
-    const v = p.amount_eur ?? (p.currency === "EUR" ? p.amount : 0);
-    return s + (Number(v) || 0);
-  }, 0);
-  const pagadoPilgrim = (pps || []).reduce((s, p) => s + (Number(p.amount_eur) || 0), 0);
+  const cobrado = cobradoEur(cps || []);
+  const pagadoPilgrim = sumar((pps || []).map((p) => p.amount_eur));
   const total = Number(quote.total_eur) || 0;
   const cost = Number(quote.cost_eur) || 0;
   const saldoCliente = total - cobrado;
@@ -642,6 +646,7 @@ export default async function QuoteDetail({ params }: { params: Promise<{ id: st
         <Plegable seccion="datos" titulo="los datos de la cotización">
           <QuoteEditor
             quote={quote}
+            huella={huellaCotizacion(quote)}
             routes={routes || []}
             pricing={pricingFlat}
             seasonConfig={seasonConfig}

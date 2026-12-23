@@ -1,5 +1,7 @@
 // Utilidades de servidor para el contrato: variables por defecto desde la
 // cotización, render del PDF (con o sin firma) y hash de integridad.
+import { textoRoomsJson } from "@/lib/quotes/precioPorPersona";
+import { hoyBogota } from "@/lib/fechas";
 import "server-only";
 import { createHash, randomBytes } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -84,16 +86,7 @@ export async function buildDefaultVariables(
   const totalCop = trm > 0 ? Math.round(total * trm) : null;
 
   // Acomodación legible desde rooms_json si existe (grupos impares).
-  let habitaciones = "";
-  const rooms = quote.rooms_json as { dobles?: number; individuales?: number } | null;
-  if (rooms && (rooms.dobles || rooms.individuales)) {
-    const parts: string[] = [];
-    if (rooms.dobles) parts.push(`${rooms.dobles} habitación(es) doble(s)`);
-    if (rooms.individuales) parts.push(`${rooms.individuales} individual(es)`);
-    habitaciones = parts.join(" + ");
-  } else if (quote.modality) {
-    habitaciones = String(quote.modality);
-  }
+  const habitaciones = textoRoomsJson(quote.rooms_json) || String(quote.modality || "");
 
   // Validez en días: diferencia entre creación y valid_until (por defecto 30).
   let validezDias = 30;
@@ -131,7 +124,7 @@ export async function buildDefaultVariables(
     valor_total_cop: totalCop != null ? fmtEntero(totalCop) : "—",
     trm: trm > 0 ? fmtEntero(trm) : "—",
     moneda: "EUR",
-    fecha_cotizacion: quote.created_at ? String(quote.created_at).slice(0, 10) : new Date().toISOString().slice(0, 10),
+    fecha_cotizacion: quote.created_at ? String(quote.created_at).slice(0, 10) : hoyBogota(),
     validez: String(validezDias),
     incluye: DEFAULT_INCLUYE,
     no_incluye: DEFAULT_NO_INCLUYE,

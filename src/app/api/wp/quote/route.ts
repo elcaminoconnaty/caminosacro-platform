@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { fechaSalida } from "@/lib/quotes/fechaSalida";
 import { crearCotizacionWordPress } from "@/lib/quotes/webQuote";
 import { autorizado, noAutorizado } from "../auth";
 import { enviarEventoMeta } from "@/lib/marketing/metaCapi";
@@ -9,7 +10,7 @@ export const dynamic = "force-dynamic";
 const solicitudSchema = z.object({
   route_slug: z.string().trim().min(1).max(80),
   tipo: z.enum(["pension", "hotel"]),
-  start_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  start_date: fechaSalida,
   people: z.number().int().min(1).max(12),
   // Grupo impar: la persona que sobra en cama extra (−10 % sobre la doble) en vez de individual.
   cama_extra: z.boolean().default(false),

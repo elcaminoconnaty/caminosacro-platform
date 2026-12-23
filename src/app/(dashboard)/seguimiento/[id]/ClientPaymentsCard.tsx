@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { addClientPayment, updateClientPayment, deleteClientPayment, generateClientReceipt, getSignedUrl } from "./actions";
 import { eur, fechaCorta } from "@/lib/format";
+import { hoyBogota } from "@/lib/fechas";
 import { ACCOUNTS, accountLabel } from "@/lib/accounts";
 import ComprobanteField from "./ComprobanteField";
 
@@ -41,29 +42,41 @@ export default function ClientPaymentsCard({
   const [receiptId, setReceiptId] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  // Se guardó, pero algo huele raro (cobro en pesos a una cuenta en euros…). Antes se perdía.
+  const [aviso, setAviso] = useState<string | null>(null);
 
   function submitNew(formData: FormData) {
     setError(null);
+    setAviso(null);
     startTransition(async () => {
       const r = await addClientPayment(quoteId, formData);
       if (r?.error) setError(r.error);
-      else setAdding(false);
+      else {
+        setAdding(false);
+        if (r && "aviso" in r && r.aviso) setAviso(r.aviso);
+      }
     });
   }
 
   function submitEdit(id: string, formData: FormData) {
     setError(null);
+    setAviso(null);
     startTransition(async () => {
       const r = await updateClientPayment(quoteId, id, formData);
       if (r?.error) setError(r.error);
-      else setEditingId(null);
+      else {
+        setEditingId(null);
+        if (r && "aviso" in r && r.aviso) setAviso(r.aviso);
+      }
     });
   }
 
   function onDelete(id: string) {
     if (!confirm("¿Eliminar este pago?")) return;
     startTransition(async () => {
-      await deleteClientPayment(quoteId, id);
+      const r = await deleteClientPayment(quoteId, id);
+      if (r?.error) setError(r.error);
+      else if (r && "aviso" in r && r.aviso) setAviso(r.aviso);
     });
   }
 
@@ -109,6 +122,10 @@ export default function ClientPaymentsCard({
 
       {error && !adding && !editingId && (
         <div role="alert" className="mx-5 mt-3 px-3 py-2 rounded-md border border-red-200 bg-red-50 text-red-800 text-sm">{error}</div>
+      )}
+
+      {aviso && (
+        <div role="status" className="mx-5 mt-3 px-3 py-2 rounded-md border border-amber-200 bg-amber-50 text-amber-900 text-sm">{aviso}</div>
       )}
 
       <ul className="divide-y divide-border">
@@ -219,7 +236,7 @@ function PaymentForm({
   error: string | null;
 }) {
   const [currency, setCurrency] = useState(payment?.currency ?? "EUR");
-  const today = new Date().toISOString().slice(0, 10);
+  const today = hoyBogota();
 
   return (
     <form
@@ -239,7 +256,7 @@ function PaymentForm({
       </label>
       <label className="col-span-1">
         <span className="text-xs text-muted">Monto</span>
-        <input name="amount" type="number" step="0.01" required defaultValue={payment?.amount ?? ""} className="mt-1 w-full px-2 py-1.5 rounded-md border border-border bg-white" />
+        <input name="amount" type="number" inputMode="decimal" min="0.01" step="0.01" required defaultValue={payment?.amount ?? ""} className="mt-1 w-full px-2 py-1.5 rounded-md border border-border bg-white" />
       </label>
       <label className="col-span-1">
         <span className="text-xs text-muted">Moneda</span>

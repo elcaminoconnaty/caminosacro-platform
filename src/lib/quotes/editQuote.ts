@@ -6,6 +6,10 @@ import { isQuoteStatus, type QuoteStatus } from "@/lib/quoteStatus";
 import { tarifarRuta, type TipoAlojamiento } from "@/lib/quotes/tarifar";
 import { MAX_PERSONAS_AGENTE } from "@/lib/quotes/agentQuote";
 import { leerFilasHabitacion } from "@/lib/quotes/rooms";
+import { recalcularCotizacion } from "@/lib/quotes/recalcular";
+import { buscarClientePorTelefono } from "@/lib/quotes/clienteDirectorio";
+import { esEstadoVenta, registrarVentaMeta } from "@/lib/marketing/ventaMeta";
+import { diasEntre, esFechaISO, sumarDias } from "@/lib/fechas";
 
 /**
  * Editar una cotización que ya existe, con el mismo criterio que la pantalla de
@@ -131,6 +135,9 @@ export async function actualizarCotizacion(
     return { ok: false, status: 422, error: "personas_fuera_de_rango", detalle: `Entre 1 y ${MAX_PERSONAS_AGENTE}.` };
   }
   const fechaSalida = parche.fecha_salida ? parche.fecha_salida.trim() : null;
+  if (fechaSalida && !esFechaISO(fechaSalida)) {
+    return { ok: false, status: 422, error: "fecha_invalida", detalle: `La fecha ${fechaSalida} no existe.` };
+  }
   const rutaSlug = parche.ruta_slug ? parche.ruta_slug.trim() : null;
   const modalidad = parche.modalidad ?? null;
 
@@ -205,7 +212,17 @@ export async function actualizarCotizacion(
     patch.route_id = route.id;
     patch.route_name = route.name;
     patch.start_date = inicio;
-    patch.end_date = t.endDate;
+    // El viaje conserva su largo (noches incluidas, etapas de más): con la misma ruta el fin
+    // se corre los mismos días que la salida. Antes volvía al largo del catálogo y el
+    // calendario, el contrato y el pedido a Pilgrim perdían esas noches.
+    const largo = quote.start_date && quote.end_date ? diasEntre(quote.start_date, quote.end_date) : null;
+    patch.end_date =
+      !cambiaRuta && largo != null && largo >= 0
+        ? sumarDias(inicio, largo)
+        : sumarDias(t.endDate, Number(quote.noches_extra_incluidas) || 0);
+    if (cambiaRuta && (quote.condiciones_json as { etapas?: unknown[] } | null)?.etapas?.length) {
+      avisos.push("Esta cotización tiene un itinerario a medida que era de la ruta anterior: revísalo en el expediente.");
+    }
     patch.people = gente;
     patch.modality = t.modalityLabel;
     patch.base_eur = t.baseEur;
@@ -270,7 +287,9 @@ export async function actualizarCotizacion(
   if (error) return { ok: false, status: 500, error: mensajeError(error, "no_se_pudo_guardar") };
 
   // El total y el costo los recalcula la base sumando las líneas: nunca se escriben a mano.
-  await supabase.rpc("recompute_quote_total", { p_quote_id: quoteId });
+  const recalculo = await recalcularCotizacion(supabase, quoteId);
+  if (recalculo.error) return { ok: false, status: 500, error: "no_se_pudo_recalcular", detalle: recalculo.error };
+  if (patch.status && esEstadoVenta(patch.status as string)) await registrarVentaMeta(supabase, quoteId);
 
   // El cliente del directorio, para que la próxima cotización no salga con los datos viejos.
   // El teléfono es la llave de deduplicación: solo se mueve si nadie más lo tiene.
@@ -279,7 +298,7 @@ export async function actualizarCotizacion(
     if (nombre !== undefined && nombre) cambiosCliente.full_name = nombre;
     if (correo !== undefined && correo) cambiosCliente.email = correo;
     if (telefono !== undefined && telefono) {
-      const { data: otro } = await supabase.from("clients").select("id").eq("phone", telefono).maybeSingle();
+      const otro = await buscarClientePorTelefono(supabase, telefono);
       if (!otro || otro.id === quote.client_id) cambiosCliente.phone = telefono;
       else avisos.push(`Ese teléfono ya es de otro cliente del directorio: se cambió solo en la cotización.`);
     }

@@ -3,6 +3,8 @@ import "server-only";
 import type { ComercialClient } from "@/lib/quotes/pdf";
 import { mensajeError } from "@/lib/errors";
 import { DEFAULT_STATUS } from "@/lib/quoteStatus";
+import { recalcularCotizacion } from "@/lib/quotes/recalcular";
+import { validezPorDefecto } from "@/lib/fechas";
 
 /**
  * Duplica una cotización que ya existe.
@@ -33,7 +35,7 @@ export async function duplicarCotizacion(
 ): Promise<{ ok: true; id: string; code: string } | { ok: false; error: string }> {
   const { data: original, error: leerErr } = await supabase
     .from("quotes")
-    .select("id,client_id,client_name,client_phone,client_email,route_id,route_name,start_date,end_date,people,modality,base_eur,season_supplement_eur,season_kind,season_supplement_included,cost_base_eur,season_supplement_cost_eur,price_blocks,rooms_json,manual_price_note,notes,source,noches_extra_incluidas")
+    .select("id,client_id,client_name,client_phone,client_email,route_id,route_name,start_date,end_date,people,modality,base_eur,season_supplement_eur,season_kind,season_supplement_included,cost_base_eur,season_supplement_cost_eur,price_blocks,rooms_json,manual_price_note,notes,source,noches_extra_incluidas,condiciones_json,company_id,price_note")
     .eq("id", quoteId)
     .maybeSingle();
   if (leerErr) return { ok: false, error: mensajeError(leerErr, "No se pudo leer la cotización original.") };
@@ -45,7 +47,7 @@ export async function duplicarCotizacion(
   if (codeErr) return { ok: false, error: mensajeError(codeErr, "No se pudo generar el código de la cotización.") };
 
   // Validez por defecto: 30 días desde hoy, igual que en el asistente y en la hija de bici.
-  const validUntil = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+  const validUntil = validezPorDefecto();
 
   const { data: nueva, error: insErr } = await supabase
     .from("quotes")
@@ -80,6 +82,12 @@ export async function duplicarCotizacion(
       source: q.source ?? null,
       // Va con el precio: si la noche venía incluida en el original, también en la copia.
       noches_extra_incluidas: q.noches_extra_incluidas ?? 0,
+      // Lo pactado con esta persona (itinerario propio, opcionales ofrecidos, solo precio por
+      // persona), la empresa y la nota de tarifa. Sin esto la copia salía con las fechas del
+      // itinerario a medida pero con las etapas del catálogo.
+      condiciones_json: q.condiciones_json ?? null,
+      company_id: q.company_id ?? null,
+      price_note: q.price_note ?? null,
       status: DEFAULT_STATUS,
     })
     .select("id,code")
@@ -120,7 +128,11 @@ export async function duplicarCotizacion(
   }
 
   // `total_eur` y `cost_eur` son derivados: los calcula la base, nunca se escriben a mano.
-  await supabase.rpc("recompute_quote_total", { p_quote_id: nueva.id });
+  const recalculo = await recalcularCotizacion(supabase, nueva.id as string);
+  if (recalculo.error) {
+    await supabase.from("quotes").delete().eq("id", nueva.id);
+    return { ok: false, error: "No se pudo calcular el total de la copia, así que no se creó. Inténtalo de nuevo." };
+  }
 
   return { ok: true, id: nueva.id as string, code: nueva.code as string };
 }

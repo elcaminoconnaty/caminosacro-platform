@@ -6,9 +6,9 @@ Rama `mejora-integral-2026-12`. Una etapa = un commit, siempre con tipos, lint, 
 | # | Etapa | Estado |
 |---|---|---|
 | 1 | Dependencias vulnerables (19, 3 críticas → solo `xlsx`, de scripts) | hecho |
-| 2 | Pruebas automáticas del dinero y las fechas | pendiente |
-| 3 | Dinero y confiabilidad (H11–H23) | pendiente |
-| 4 | TRM (los dos proveedores estaban muertos) | pendiente |
+| 2 | Pruebas automáticas del dinero y las fechas | hecho |
+| 3 | Dinero y confiabilidad (H11–H23) | hecho |
+| 4 | TRM (los dos proveedores estaban muertos) | hecho |
 | 5 | Pantallas: inicio, finanzas con gráficos, seguimiento, errores, móvil | pendiente |
 | 6 | Lint en cero errores | pendiente |
 | 7 | Seguridad: sesión, cabeceras, límites, archivos, IP | pendiente |
