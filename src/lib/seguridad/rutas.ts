@@ -4,10 +4,19 @@ export function destinoInterno(next: string | null | undefined, porDefecto = "/i
   try {
     const base = "https://interno.invalid";
     const u = new URL(next, base);
-    return u.origin === base ? u.pathname + u.search : porDefecto;
+    // «/.//otro.com» se normaliza a «//otro.com», que el navegador lee como otro sitio.
+    return u.origin === base && !u.pathname.startsWith("//") ? u.pathname + u.search : porDefecto;
   } catch {
     return porDefecto;
   }
+}
+
+/**
+ * Redirección a una ruta propia. Relativa a propósito: detrás de Railway `request.url` dice
+ * `https://localhost:8080`, y armar la dirección con eso mandaba a la gente a su propio equipo.
+ */
+export function irA(ruta: string): Response {
+  return new Response(null, { status: 303, headers: { Location: ruta } });
 }
 
 const BUCKETS_FIRMABLES = new Set([

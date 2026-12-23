@@ -1,8 +1,8 @@
-import { NextResponse } from "next/server";
+import { irA } from "@/lib/seguridad/rutas";
 import { createPublicSchemaClient } from "@/lib/supabase/server";
 
-export async function POST(request: Request) {
+export async function POST() {
   const supabase = await createPublicSchemaClient();
   await supabase.auth.signOut();
-  return NextResponse.redirect(new URL("/login", request.url), 303);
+  return irA("/login");
 }

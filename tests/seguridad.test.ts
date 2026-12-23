@@ -67,7 +67,7 @@ test("un archivo es lo que dicen sus bytes, no su nombre", async () => {
 });
 
 test("después de entrar no se sale a otro sitio", () => {
-  for (const malo of ["//malo.com", "/\\malo.com", "https://malo.com", "javascript:alert(1)", "", null]) assert.equal(destinoInterno(malo), "/inicio");
+  for (const malo of ["//malo.com", "/\\malo.com", "https://malo.com", "/.//malo.com", "/a/..//malo.com", "javascript:alert(1)", "", null]) assert.equal(destinoInterno(malo), "/inicio");
   assert.equal(destinoInterno("/seguimiento/1?foco=x"), "/seguimiento/1?foco=x");
 });
 

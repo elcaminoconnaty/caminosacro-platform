@@ -27,7 +27,7 @@ import { createServerClient } from "@supabase/ssr";
 // celular lo pide sin sesión al "Agregar a pantalla de inicio"; si lo mandáramos a /login
 // se instalaría como un simple acceso directo, sin nombre ni iconos.
 const PUBLIC_PATHS = [
-  "/login", "/auth/callback", "/cotizar", "/api/wp", "/contrato",
+  "/login", "/auth/callback", "/auth/signout", "/cotizar", "/api/wp", "/contrato",
   "/api/cron", "/api/agente", "/documentacion", "/correo", "/viajero", "/verificar", "/c",
   "/manifest.webmanifest",
 ];

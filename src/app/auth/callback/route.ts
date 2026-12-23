@@ -1,5 +1,4 @@
-import { destinoInterno } from "@/lib/seguridad/rutas";
-import { NextResponse } from "next/server";
+import { destinoInterno, irA } from "@/lib/seguridad/rutas";
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 
@@ -24,5 +23,5 @@ export async function GET(request: Request) {
     await supabase.auth.exchangeCodeForSession(code);
   }
 
-  return NextResponse.redirect(new URL(next, url.origin));
+  return irA(next);
 }
