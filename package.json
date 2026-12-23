@@ -11,6 +11,7 @@
     "puente:instalar": "bash scripts/instalar_puente.sh",
     "test": "tsx --tsconfig scripts/tsconfig.json --test tests/*.test.ts",
     "tipos": "tsc --noEmit",
+    "respaldo": "tsx scripts/respaldo.ts",
     "verificar": "npm run tipos && npm run lint && npm test && npm run build"
   },
   "dependencies": {

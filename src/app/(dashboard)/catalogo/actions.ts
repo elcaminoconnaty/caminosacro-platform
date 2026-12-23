@@ -532,12 +532,15 @@ export async function deleteRoute(routeId: string) {
   if (!routeId) return { error: "Ruta no especificada." };
   // Con cotizaciones hechas, la ruta se archiva: borrarla se llevaría las etapas y las
   // tarifas con las que se vuelven a dibujar esos documentos.
-  const { count, error: cErr } = await supabase
-    .from("quotes")
-    .select("id", { count: "exact", head: true })
-    .eq("route_id", routeId);
+  // (Las cotizaciones viejas solo guardan el nombre de la ruta, sin su id.)
+  const { data: ruta, error: rErr } = await supabase.from("routes").select("name").eq("id", routeId).maybeSingle();
+  if (rErr) return { error: mensajeError(rErr) };
+  if (!ruta) return { error: "Esa ruta ya no existe." };
+  const cuenta = () => supabase.from("quotes").select("id", { count: "exact", head: true });
+  const [porId, porNombre] = await Promise.all([cuenta().eq("route_id", routeId), cuenta().eq("route_name", ruta.name)]);
+  const cErr = porId.error ?? porNombre.error;
   if (cErr) return { error: mensajeError(cErr) };
-  if (count) {
+  if (porId.count || porNombre.count) {
     const { error } = await supabase.from("routes").update({ active: false, web: false }).eq("id", routeId);
     if (error) return { error: mensajeError(error) };
     revalidatePath("/catalogo");

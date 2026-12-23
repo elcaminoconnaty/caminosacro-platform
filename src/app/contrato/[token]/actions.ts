@@ -304,8 +304,8 @@ export async function firmarContrato(token: string, formData: FormData): Promise
   if (!otp) return { ok: false, error: "Primero pide el código a tu correo." };
   if (new Date(otp.expires_at) < new Date()) return { ok: false, error: "El código venció. Pide uno nuevo." };
   if (otp.attempts >= OTP_MAX_INTENTOS) return { ok: false, error: "Demasiados intentos con ese código. Pide uno nuevo." };
+  if (!(await contarIntento(supabase, otp))) return { ok: false, error: "Hay otro intento en curso. Espera un momento y vuelve a probar." };
   if (!mismoHash(hashCodigo(codigo, c.id), otp.code_hash)) {
-    await supabase.from("contract_otps").update({ attempts: otp.attempts + 1 }).eq("id", otp.id).eq("attempts", otp.attempts);
     await anotar(supabase, c.id, "otp_fallido", huella, { intento: otp.attempts + 1 });
     const quedan = OTP_MAX_INTENTOS - otp.attempts - 1;
     return {
@@ -588,6 +588,21 @@ export async function firmarContrato(token: string, formData: FormData): Promise
 // Contrato conjunto: la firma de UNA de las partes (migración 0054)
 // ---------------------------------------------------------------------------
 
+/**
+ * Cuenta el intento ANTES de comparar. Contarlo después dejaba mandar muchas peticiones a la
+ * vez y que todas compararan contra el contador en cero.
+ */
+async function contarIntento(supabase: Admin, otp: { id: string; attempts: number }): Promise<boolean> {
+  const { data } = await supabase
+    .from("contract_otps")
+    .update({ attempts: otp.attempts + 1 })
+    .eq("id", otp.id)
+    .eq("attempts", otp.attempts)
+    .select("id")
+    .maybeSingle();
+  return !!data;
+}
+
 /** Marca el código como usado. `false` si otra petición ya lo había usado: no sirve dos veces. */
 async function consumirCodigo(supabase: Admin, otpId: string): Promise<boolean> {
   const { data } = await supabase
@@ -679,8 +694,8 @@ async function firmarParteConjunta(
   if (!otp) return { ok: false, error: "Primero pide el código a tu correo." };
   if (new Date(otp.expires_at) < new Date()) return { ok: false, error: "El código venció. Pide uno nuevo." };
   if (otp.attempts >= OTP_MAX_INTENTOS) return { ok: false, error: "Demasiados intentos con ese código. Pide uno nuevo." };
+  if (!(await contarIntento(supabase, otp))) return { ok: false, error: "Hay otro intento en curso. Espera un momento y vuelve a probar." };
   if (!mismoHash(hashCodigo(codigo, c.id), otp.code_hash)) {
-    await supabase.from("contract_otps").update({ attempts: otp.attempts + 1 }).eq("id", otp.id).eq("attempts", otp.attempts);
     await anotar(supabase, c.id, "otp_fallido", huella, { intento: otp.attempts + 1 }, f.id);
     const quedan = OTP_MAX_INTENTOS - otp.attempts - 1;
     return {

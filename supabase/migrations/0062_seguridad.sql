@@ -142,13 +142,13 @@ begin
   if s !~* '^(select|with)\s' then raise exception 'Solo se permiten consultas SELECT'; end if;
   if position(';' in s) > 0 then raise exception 'Una sola consulta, sin punto y coma en el medio'; end if;
   -- Red extra por nombre: lo que nunca tiene que salir aunque el RLS cambiara mañana.
-  if s ~* '(baymax_|ig_tokens|ig_token|contract_otps|\mconfig\M|\mauth\M|\mvault\M|\mstorage\M|\mcron\M|\mnet\M|pg_read|pg_ls|pg_stat|pg_sleep|lo_|dblink)' then
+  if s ~* '(baymax_|ig_tokens|ig_token|contract_otps|\mconfig\M|\m(auth|vault|storage|cron|net)\M"?\s*\.|pg_read|pg_ls|pg_stat|pg_sleep|\mlo_|dblink)' then
     raise exception 'Esa tabla o función no está disponible para el asistente';
   end if;
   -- Funciones que cambian de rol o ejecutan SQL escrito en un texto: con ellas una consulta
   -- "de solo lectura" podía volverse service_role y leerlo todo. U&"..." escribe un nombre
   -- con códigos y se saltaría esta lista.
-  if s ~* '(set_config|current_setting|_to_xml|u&\s*["'']|\mrole\M\s*(=|to)|pg_get_|has_\w+_privilege|\mexecute\M)' then
+  if s ~* '(set_config|current_setting|_to_xml|u&\s*["'']|pg_get_|has_\w+_privilege|\mexecute\M)' then
     raise exception 'Esa función no está disponible para el asistente';
   end if;
   execute format('select coalesce(jsonb_agg(t), ''[]''::jsonb) from (select * from (%s) _q limit 200) t', s) into r;

@@ -729,6 +729,18 @@ Servicio actual en `asia-southeast1` (Singapur). Edge sirve global desde Virgini
 
 ---
 
+### Cómo está protegida (desde dic-2026)
+- **Quién entra**: hace falta sesión **y** estar en `comercial.equipo` (migración 0062). Dar acceso: crear el usuario en
+  Supabase → Authentication y luego `insert into comercial.equipo (user_id, nombre) select id, 'Nombre' from auth.users where email = '…';`.
+  Quitarlo: `delete from comercial.equipo where user_id = '…';` (tarda hasta 2 minutos en notarse).
+- **Acciones nuevas del dashboard**: la primera línea es siempre `await exigirEquipo();`. Una prueba falla si se olvida.
+- **Rutas de API nuevas**: `const no = await sinAcceso(); if (no) return no;` o el secreto que les toque. También hay prueba.
+- **Archivos que llegan de fuera**: `leerArchivo()` (`src/lib/seguridad/archivos.ts`), que mira los bytes y no el nombre.
+- **Política de contenido (CSP)**: en `src/proxy.ts`. Si algún día se carga algo de otro dominio, hay que agregarlo ahí.
+- **Bitácora**: `comercial.bitacora` anota quién cambió qué. Se ve al final de cada viaje; no se puede editar.
+- **Contratos firmados**: la base rechaza cualquier cambio a su texto, valores o firma.
+- **Copias de seguridad**: `npm run respaldo` (solo lee; guarda en `~/Respaldos Camino Sacro/`). `-- --probar` solo cuenta.
+
 ## 9b. Cómo se organizan los archivos en Storage
 
 Todos los documentos se guardan por **expediente**: año y código de cotización.

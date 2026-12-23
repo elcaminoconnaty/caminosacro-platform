@@ -189,13 +189,13 @@ async function persistirDatosEmpresa(
     .update({
       ...(v.empresa_razon_social ? { legal_name: v.empresa_razon_social } : {}),
       ...(v.empresa_nit ? { nit: v.empresa_nit } : {}),
-      address: v.empresa_direccion || null,
-      city: v.empresa_ciudad || null,
-      email: v.empresa_email || null,
-      phone: v.empresa_telefono || null,
-      rep_name: v.rep_nombre || null,
-      rep_document_type: v.rep_tipo_documento || null,
-      rep_document_number: v.rep_documento || null,
+      address: v.empresa_direccion || undefined,
+      city: v.empresa_ciudad || undefined,
+      email: v.empresa_email || undefined,
+      phone: v.empresa_telefono || undefined,
+      rep_name: v.rep_nombre || undefined,
+      rep_document_type: v.rep_tipo_documento || undefined,
+      rep_document_number: v.rep_documento || undefined,
     })
     .eq("id", companyId);
 }
@@ -388,7 +388,7 @@ export async function setOrgSigner(
   const { error } = await supabase
     .from("contracts")
     .update({ org_signer: f.slug, variables_json: variables })
-    .eq("id", c.id);
+    .eq("id", c.id).neq("status", "firmado");
   if (error) return { error: mensajeError(error) };
 
   revalidatePath(`/seguimiento/${c.quote_id}`);
@@ -750,7 +750,7 @@ export async function refreshCompanyTravelers(
   }
 
   const viajeros = await buildTravelersAnexo(supabase, c.quote_id as string);
-  const { error } = await supabase.from("contracts").update({ travelers_json: viajeros }).eq("id", c.id);
+  const { error } = await supabase.from("contracts").update({ travelers_json: viajeros }).eq("id", c.id).neq("status", "firmado");
   if (error) return { error: mensajeError(error) };
 
   revalidatePath(`/seguimiento/${c.quote_id}`);
@@ -932,10 +932,10 @@ export async function saveContract(
     .from("quote_travelers")
     .update({
       full_name: variables.viajero_nombre,
-      email: variables.viajero_email || null,
-      phone: variables.viajero_telefono || null,
-      document_type: variables.viajero_tipo_documento || null,
-      document_number: variables.viajero_documento || null,
+      email: variables.viajero_email || undefined,
+      phone: variables.viajero_telefono || undefined,
+      document_type: variables.viajero_tipo_documento || undefined,
+      document_number: variables.viajero_documento || undefined,
       updated_at: new Date().toISOString(),
     })
     .eq("id", c.traveler_id as string);
@@ -1141,7 +1141,7 @@ export async function sendContractLink(
       token_expires_at: expires,
       ...(opts.email ? {} : { status: "enviado" }),
     })
-    .eq("id", c.id);
+    .eq("id", c.id).neq("status", "firmado");
   if (error) return { error: mensajeError(error) };
 
   const h = await headers();
@@ -1244,7 +1244,7 @@ export async function sendContractLink(
           last_reminder_at: null,
           reminder_count: 0,
         })
-        .eq("id", c.id);
+        .eq("id", c.id).neq("status", "firmado");
       // Que esto falle no invalida un correo que ya salió: se avisa y se sigue. Lo peor que
       // pasa es que el contrato se quede sin entrar en la escalera de recordatorios.
       if (errEstado) console.error("[sendContractLink] el correo salió pero no pude marcar enviado:", errEstado);
@@ -1319,7 +1319,7 @@ export async function revokeContractLink(contractId: string): Promise<{ ok?: tru
   const { error } = await supabase
     .from("contracts")
     .update({ token: null, token_expires_at: null, status: "borrador" })
-    .eq("id", c.id);
+    .eq("id", c.id).neq("status", "firmado");
   if (error) return { error: mensajeError(error) };
   revalidatePath(`/seguimiento/${c.quote_id}`);
   return { ok: true };
@@ -1380,7 +1380,7 @@ async function partesDeLaCotizacion(
   supabase: any,
   quoteId: string,
 ): Promise<{ viajeros: ViajeroConjunto[]; partes: ParteContrato[] } | { error: string }> {
-  const [{ data: quote }, { data: filas }] = await Promise.all([
+  const [{ data: quote, error: eQuote }, { data: filas, error: eFilas }] = await Promise.all([
     supabase.from("quotes").select("people").eq("id", quoteId).maybeSingle(),
     supabase
       .from("quote_travelers")
@@ -1388,6 +1388,7 @@ async function partesDeLaCotizacion(
       .eq("quote_id", quoteId)
       .order("position"),
   ]);
+  if (eQuote || eFilas) return { error: "No pude leer la cotización o sus viajeros. Inténtalo de nuevo." };
   const viajeros = (filas ?? []) as ViajeroConjunto[];
   const personas = Number(quote?.people) || 0;
 
@@ -1505,7 +1506,7 @@ export async function createJointContract(
 
   const borradores = (existentes ?? []).map((c) => c.id as string);
   if (borradores.length > 0) {
-    const { error: delErr } = await supabase.from("contracts").delete().in("id", borradores).eq("status", "borrador");
+    const { error: delErr } = await supabase.from("contracts").delete().in("id", borradores).neq("status", "firmado");
     if (delErr) return { error: mensajeError(delErr, "No pude quitar los borradores por viajero.") };
   }
 
@@ -1566,13 +1567,14 @@ export async function refreshJointParties(contractId: string): Promise<{ ok?: tr
   const { error } = await supabase
     .from("contracts")
     .update({ variables_json: variablesConjunto(previas, r.partes) })
-    .eq("id", c.id);
+    .eq("id", c.id).neq("status", "firmado");
   if (error) return { error: mensajeError(error) };
 
-  const { data: actuales } = await supabase
+  const { data: actuales, error: eActuales } = await supabase
     .from("contract_signers")
     .select("id,traveler_id")
     .eq("contract_id", c.id);
+  if (eActuales) return { error: mensajeError(eActuales) };
   const porViajero = new Map((actuales ?? []).map((s) => [s.traveler_id as string, s.id as string]));
   const siguen = new Set(r.viajeros.map((t) => t.id));
   const sobran = (actuales ?? []).filter((s) => !siguen.has(s.traveler_id as string)).map((s) => s.id as string);
@@ -1668,7 +1670,7 @@ export async function sendJointLink(
         sent_at: (c.sent_at as string | null) ?? new Date(ahora).toISOString(),
         token_expires_at: vence,
       })
-      .eq("id", c.id);
+      .eq("id", c.id).neq("status", "firmado");
   };
   // Sin correo el enlace lo manda Nico a mano: ya está en la calle, así que corre el plazo.
   if (!opts.email) await arrancarPlazo();
