@@ -40,5 +40,5 @@ La 0062 se probó en un Postgres local (dos pasadas seguidas y ataques como anó
 1. Correr la 0062 (incluye 0056 y 0057): `./scripts/migrar.sh 0062_seguridad.sql`.
 2. Supabase → Authentication → Sign In / Providers: apagar «Allow new users to sign up» y activar MFA.
 3. Rotar el secreto del webhook de n8n.
-4. Decidir si el respaldo (`npm run respaldo`) corre solo cada noche.
+4. Encender FileVault: el respaldo corre solo desde el 23-dic (cada vez que alguien del equipo entra) y copia pasaportes.
 5. Decidir si vuelven tres correos automáticos: aviso de saldo, seguimiento sin respuesta y confirmación de pago.
